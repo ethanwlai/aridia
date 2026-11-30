@@ -1385,6 +1385,30 @@ html.layout-compact .motivation-slider-track {
   max-height: none;
 }
 
+/* Phone only: each drawer tab fills the column; the other pane stays mounted but hidden. */
+html.layout-compact .app-drawer[data-section="agenda"] [data-agenda-pane] {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: hidden;
+}
+
+html.layout-compact .app-drawer[data-section="agenda"] .dashboard-panel {
+  /* Inline drawer styles set display:flex; this must win so the pane is removed from layout. */
+  display: none !important;
+}
+
+html.layout-compact .app-drawer[data-section="tasks"] [data-agenda-pane] {
+  display: none;
+}
+
+html.layout-compact .app-drawer[data-section="tasks"] .dashboard-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+}
+
 html.layout-drawer .calendar-scroll-area,
 html.layout-drawer .day-timeline-scroll {
   touch-action: pan-y;
