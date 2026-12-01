@@ -3,6 +3,8 @@ import ReactDOM from 'react-dom';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import './TaskEventForm.css';
+import { useLayoutMode } from '../hooks/useLayoutMode';
+import { watchCompactDatePopper } from '../utils/placeCompactDatePopper';
 
 const PRIORITY_LABELS = [null, 'Very Low', 'Low', 'Medium', 'High', 'Very High'];
 const ENERGY_LABELS = [null, 'Light', 'Easy', 'Moderate', 'Hard', 'Intense'];
@@ -317,6 +319,7 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
 };
 
 const TaskEventForm = ({ addTask, addEvent }) => {
+  const { isCompact } = useLayoutMode();
   const [creationType, setCreationType] = useState('task'); // 'task' or 'event'
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -337,6 +340,11 @@ const TaskEventForm = ({ addTask, addEvent }) => {
   // Date picker state
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const datePickerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isDatePickerOpen || !isCompact) return undefined;
+    return watchCompactDatePopper(datePickerRef);
+  }, [isDatePickerOpen, isCompact]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -496,6 +504,7 @@ const TaskEventForm = ({ addTask, addEvent }) => {
           {/* Date Picker */}
           <div style={{ flex: '1', minWidth: '150px' }}>
             <DatePicker
+              ref={datePickerRef}
               selected={deadline}
               onChange={date => setDeadline(date)}
               customInput={<DatePillsInput isDatePickerOpen={isDatePickerOpen} />}
@@ -503,7 +512,7 @@ const TaskEventForm = ({ addTask, addEvent }) => {
               dropdownMode="select"
               showPopperArrow={false}
               popperPlacement="bottom-start"
-              portalId={null}
+              portalId={isCompact ? 'aridia-datepicker-portal' : null}
               popperClassName="aridia-datepicker-popper"
               open={isDatePickerOpen}
               onCalendarOpen={() => { setIsDatePickerOpen(true); setShowTimePicker(false); }}

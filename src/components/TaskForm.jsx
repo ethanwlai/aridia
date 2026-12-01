@@ -4,6 +4,8 @@ import ReactDOM from 'react-dom';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import './TaskForm.css';
+import { useLayoutMode } from '../hooks/useLayoutMode';
+import { watchCompactDatePopper } from '../utils/placeCompactDatePopper';
 
 // Circular Time Picker Component
 const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePickerTarget }) => {
@@ -1045,6 +1047,7 @@ const TaskForm = ({
   eventOnly = false,
 }) => {
   const ui = TASKFORM_THEMES[variant] || TASKFORM_THEMES.dashboard;
+  const { isCompact } = useLayoutMode();
   const isDay = variant === 'day';
   const metaRowRef = useRef(null);
   const timePairMeasureRef = useRef(null);
@@ -1663,6 +1666,11 @@ const TaskForm = ({
     };
   }, [isDatePickerOpen]);
 
+  useEffect(() => {
+    if (!isDatePickerOpen || !isCompact) return undefined;
+    return watchCompactDatePopper(datePickerRef);
+  }, [isDatePickerOpen, isCompact]);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim() || !deadline || isNaN(new Date(deadline).getTime())) {
@@ -2220,7 +2228,7 @@ const TaskForm = ({
                 showPopperArrow={false}
 
 
-                portalId={null}
+                portalId={isCompact ? 'aridia-datepicker-portal' : null}
                 popperClassName={`taskform-datepicker-popper${datePickerFlip.flippedX ? ' flipped-x' : ''}${datePickerFlip.flippedY ? ' flipped-y' : ''}`}
                 open={isDatePickerOpen}
                 onCalendarOpen={() => {
