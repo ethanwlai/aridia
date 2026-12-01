@@ -3,6 +3,8 @@ import ReactDOM from 'react-dom';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import './TaskCreationCard.css';
+import { useLayoutMode } from '../hooks/useLayoutMode';
+import { watchCompactDatePopper } from '../utils/placeCompactDatePopper';
 
 const PRIORITY_LABELS = [null, 'Very Low', 'Low', 'Medium', 'High', 'Very High'];
 const ENERGY_LABELS = [null, 'Light', 'Easy', 'Moderate', 'Hard', 'Intense'];
@@ -1722,6 +1724,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
 };
 
 const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClose, onTimePickerClose, defaultStartTime, defaultEndTime, defaultDeadline, editingTask, onUpdate, showPlusCircle = true, onTimesChange, eventOnly = false }) => {
+  const { isCompact } = useLayoutMode();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [deadline, setDeadline] = useState(defaultDeadline || null);
@@ -2205,6 +2208,11 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
     return cleanup;
   }, [isDatePickerOpen, deadline]);
 
+  useEffect(() => {
+    if (!isDatePickerOpen || !isCompact) return undefined;
+    return watchCompactDatePopper(datePickerRef);
+  }, [isDatePickerOpen, isCompact]);
+
   // Cleanup effect when component unmounts
   useEffect(() => {
     return () => {
@@ -2393,7 +2401,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
             showPopperArrow={false}
             popperPlacement="bottom-start"
 
-            portalId={null}
+            portalId={isCompact ? 'aridia-datepicker-portal' : null}
             popperClassName="aridia-datepicker-popper"
             open={isDatePickerOpen}
             onCalendarOpen={() => { setIsDatePickerOpen(true); setShowTimePicker(false); setShowDurationPicker(false); }}

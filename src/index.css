@@ -268,6 +268,17 @@ html.layout-compact .frame-box {
   font-size: 12px;
 }
 
+.calendar-header--compact .calendar-controls button.active,
+.calendar-header--compact .calendar-controls button.active:hover,
+.calendar-header--compact .calendar-controls button.active:focus,
+.calendar-header--compact .calendar-controls button.active:focus-visible,
+.calendar-header--compact .calendar-controls button.active:active {
+  background: #2e0066;
+  color: white;
+  border: none;
+  outline: none;
+}
+
 .calendar-header--medium {
   height: auto;
   min-height: 72px;

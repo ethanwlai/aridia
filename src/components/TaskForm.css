@@ -17,6 +17,27 @@
   transform: translateY(-320px) translateX(-240px) !important; /* Both flips */
 }
 
+html.layout-compact .taskform-datepicker-popper,
+html.layout-compact .taskform-datepicker-popper.flipped-x,
+html.layout-compact .taskform-datepicker-popper.flipped-y,
+html.layout-compact .taskform-datepicker-popper.flipped-x.flipped-y,
+html.layout-compact .aridia-datepicker-popper {
+  position: fixed !important;
+  top: var(--dp-top, 0px) !important;
+  left: var(--dp-left, 0px) !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  margin: 0 !important;
+  z-index: 10000 !important;
+  max-height: var(--dp-max-height, none);
+}
+
+html.layout-compact .taskform-datepicker-popper.is-capped,
+html.layout-compact .aridia-datepicker-popper.is-capped {
+  overflow: auto;
+}
+
 /* Fix vertical alignment for the Deadline input */
 input[type="text"][placeholder="MM/DD/YYYY"] {
   margin-top: 0 !important;
