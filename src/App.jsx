@@ -1643,7 +1643,7 @@ const App = () => {
       {editCardPos && editingTask && (isDrawerChrome ? (
         <CreateSheet
           open
-          centered={isCompact}
+          centered={isDrawerChrome}
           onClose={() => {
             setEditCardPos(null);
             setEditingTask(null);
@@ -1653,6 +1653,7 @@ const App = () => {
             <TaskCreationCard
               key={editCardKeyRef.current}
               editingTask={editingTask}
+              spreadLayout
               showPlusCircle={false}
               onCancel={() => {
                 setEditCardPos(null);
