@@ -1643,6 +1643,7 @@ const App = () => {
       {editCardPos && editingTask && (isDrawerChrome ? (
         <CreateSheet
           open
+          centered={isCompact}
           onClose={() => {
             setEditCardPos(null);
             setEditingTask(null);

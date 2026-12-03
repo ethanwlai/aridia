@@ -8,10 +8,24 @@ function sheetMaxHeight(peek) {
   return `${Math.max(180, height - 24)}px`;
 }
 
-const PEEK_FADE_MS = 180;
+function viewportBox() {
+  const viewport = window.visualViewport;
+  return {
+    width: viewport?.width ?? window.innerWidth,
+    height: viewport?.height ?? window.innerHeight,
+    offsetTop: viewport?.offsetTop ?? 0,
+    offsetLeft: viewport?.offsetLeft ?? 0,
+  };
+}
 
-export default function CreateSheet({ open, onClose, children, peek = false }) {
+const PEEK_FADE_MS = 180;
+const CARD_LAYOUT_WIDTH = 430;
+const CENTER_SCALE_CAP = 0.92;
+
+export default function CreateSheet({ open, onClose, children, peek = false, centered = false }) {
   const sheetRef = useRef(null);
+  const scaleRef = useRef(null);
+  const overlayRef = useRef(null);
   const contentRef = useRef(null);
   const shownRef = useRef(open);
   const [phase, setPhase] = useState(open ? 'open' : 'closed');
@@ -82,13 +96,74 @@ export default function CreateSheet({ open, onClose, children, peek = false }) {
     sheet.style.height = `${next}px`;
   }, [open, peek, sheetMax, children]);
 
+  useLayoutEffect(() => {
+    if (!open || !centered || peek) return undefined;
+    const overlay = overlayRef.current;
+    const sheet = sheetRef.current;
+    const scaleEl = scaleRef.current;
+    if (!overlay || !sheet || !scaleEl) return undefined;
+
+    const fit = () => {
+      const box = viewportBox();
+      overlay.style.top = `${box.offsetTop}px`;
+      overlay.style.left = `${box.offsetLeft}px`;
+      overlay.style.width = `${box.width}px`;
+      overlay.style.height = `${box.height}px`;
+      overlay.style.right = 'auto';
+      overlay.style.bottom = 'auto';
+
+      const styles = getComputedStyle(overlay);
+      const padX = (Number.parseFloat(styles.paddingLeft) || 0) + (Number.parseFloat(styles.paddingRight) || 0);
+      const padY = (Number.parseFloat(styles.paddingTop) || 0) + (Number.parseFloat(styles.paddingBottom) || 0);
+      const availableWidth = box.width - padX;
+      const availableHeight = box.height - padY;
+      const cardHeight = scaleEl.scrollHeight;
+      if (cardHeight <= 0 || availableWidth <= 0 || availableHeight <= 0) return;
+
+      const scale = Math.min(CENTER_SCALE_CAP, availableWidth / CARD_LAYOUT_WIDTH, availableHeight / cardHeight);
+      scaleEl.style.width = `${CARD_LAYOUT_WIDTH}px`;
+      scaleEl.style.transform = `scale(${scale})`;
+      scaleEl.style.transformOrigin = 'top left';
+      sheet.style.width = `${CARD_LAYOUT_WIDTH * scale}px`;
+      sheet.style.height = `${cardHeight * scale}px`;
+      sheet.style.maxHeight = 'none';
+    };
+
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(scaleEl);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', fit);
+    viewport?.addEventListener('scroll', fit);
+    window.addEventListener('resize', fit);
+
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener('resize', fit);
+      viewport?.removeEventListener('scroll', fit);
+      window.removeEventListener('resize', fit);
+      overlay.style.top = '';
+      overlay.style.left = '';
+      overlay.style.width = '';
+      overlay.style.height = '';
+      overlay.style.right = '';
+      overlay.style.bottom = '';
+      sheet.style.width = '';
+      sheet.style.height = '';
+      sheet.style.maxHeight = '';
+    };
+  }, [open, centered, peek]);
+
   if (!visible) return null;
 
-  const overlayClass = `create-sheet-overlay${peek ? ' is-peek' : ''}${peek && phase === 'closing' ? ' is-closing' : ''}`;
-  const sheetClass = `create-sheet${peek ? ' is-peek' : ''}${peek && phase === 'closing' ? ' is-closing' : ''}`;
+  const useCenter = centered && !peek;
+  const overlayClass = `create-sheet-overlay${peek ? ' is-peek' : ''}${useCenter ? ' is-centered' : ''}${peek && phase === 'closing' ? ' is-closing' : ''}`;
+  const sheetClass = `create-sheet${peek ? ' is-peek' : ''}${useCenter ? ' is-centered' : ''}${peek && phase === 'closing' ? ' is-closing' : ''}`;
+  const sheetBody = peek ? (open ? children : contentRef.current) : children;
 
   return createPortal(
     <div
+      ref={overlayRef}
       className={overlayClass}
       onClick={() => {
         if (window.__aridiaSuppressCreateDismiss) {
@@ -102,12 +177,16 @@ export default function CreateSheet({ open, onClose, children, peek = false }) {
       <div
         ref={sheetRef}
         className={sheetClass}
-        style={{ maxHeight: sheetMax }}
+        style={useCenter ? undefined : { maxHeight: sheetMax }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal={peek ? 'false' : 'true'}
       >
-        {peek ? (open ? children : contentRef.current) : children}
+        {useCenter ? (
+          <div ref={scaleRef} className="create-sheet-scale">
+            {sheetBody}
+          </div>
+        ) : sheetBody}
       </div>
     </div>,
     document.body
