@@ -1723,7 +1723,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
   return ReactDOM.createPortal(picker, document.body);
 };
 
-const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClose, onTimePickerClose, defaultStartTime, defaultEndTime, defaultDeadline, editingTask, onUpdate, showPlusCircle = true, onTimesChange, eventOnly = false }) => {
+const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClose, onTimePickerClose, defaultStartTime, defaultEndTime, defaultDeadline, editingTask, onUpdate, showPlusCircle = true, onTimesChange, eventOnly = false, spreadLayout = false }) => {
   const { isCompact } = useLayoutMode();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -2235,7 +2235,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
   }, [closeDatePicker, closeTimePicker, onDatePickerClose, onTimePickerClose]);
 
   return (
-    <div ref={cardRef} className={`task-creation-card${eventOnly ? ' is-event-only' : ''}${flippedX ? ' flipped-x' : ''}${flippedY ? ' flipped-y' : ''}`} style={{overflow: 'visible'}}>
+    <div ref={cardRef} className={`task-creation-card${eventOnly ? ' is-event-only' : ''}${spreadLayout ? ' is-spread' : ''}${flippedX ? ' flipped-x' : ''}${flippedY ? ' flipped-y' : ''}`} style={{overflow: 'visible'}}>
       {showPlusCircle && (
         <div className="plus-circle">
           <span className="plus-sign">+</span>
@@ -2276,7 +2276,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
           </button>
         </div>
         )}
-        <div className="task-title-row" style={{display: 'flex', alignItems: 'center', width: '100%', minWidth: 0, marginBottom: '0.2rem', position: 'relative', overflow: 'visible'}}>
+        <div className="task-title-row" style={{display: 'flex', alignItems: 'center', width: '100%', minWidth: 0, marginBottom: spreadLayout ? 0 : '0.2rem', position: 'relative', overflow: 'visible'}}>
           <div
             className="tasktype-badge tasktype-pill-dropdown"
             style={{
@@ -2350,7 +2350,15 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
         </div>
         
         {/* Description Input - moved below task name */}
-        <div className="task-desc-wrap" style={{ marginBottom: '0.5rem' }}>
+        <div className="task-desc-wrap" style={{ marginBottom: spreadLayout ? 0 : '0.5rem' }}>
+          {spreadLayout ? (
+            <textarea
+              className="task-desc-area"
+              placeholder="Description"
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+            />
+          ) : (
           <input
             type="text"
             placeholder="Description"
@@ -2376,6 +2384,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
               overflow: 'hidden'
             }}
           />
+          )}
         </div>
         {/* Pills Row: Date + Time + Priority */}
         <div className="pill-row pill-row-combined" style={{ position: 'relative' }}>

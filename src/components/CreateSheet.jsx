@@ -24,6 +24,7 @@ const CENTER_SCALE_CAP = 0.92;
 
 export default function CreateSheet({ open, onClose, children, peek = false, centered = false }) {
   const sheetRef = useRef(null);
+  const sizerRef = useRef(null);
   const scaleRef = useRef(null);
   const overlayRef = useRef(null);
   const contentRef = useRef(null);
@@ -100,8 +101,9 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
     if (!open || !centered || peek) return undefined;
     const overlay = overlayRef.current;
     const sheet = sheetRef.current;
+    const sizer = sizerRef.current;
     const scaleEl = scaleRef.current;
-    if (!overlay || !sheet || !scaleEl) return undefined;
+    if (!overlay || !sheet || !sizer || !scaleEl) return undefined;
 
     const fit = () => {
       const box = viewportBox();
@@ -120,13 +122,23 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
       const cardHeight = scaleEl.scrollHeight;
       if (cardHeight <= 0 || availableWidth <= 0 || availableHeight <= 0) return;
 
-      const scale = Math.min(CENTER_SCALE_CAP, availableWidth / CARD_LAYOUT_WIDTH, availableHeight / cardHeight);
+      const compact = document.documentElement.classList.contains('layout-compact');
+      const scaleCap = compact ? CENTER_SCALE_CAP : 1;
+      const scale = Math.min(scaleCap, availableWidth / CARD_LAYOUT_WIDTH);
+      const visualWidth = CARD_LAYOUT_WIDTH * scale;
+      const visualHeight = cardHeight * scale;
+      const fits = visualHeight <= availableHeight + 1;
+
       scaleEl.style.width = `${CARD_LAYOUT_WIDTH}px`;
       scaleEl.style.transform = `scale(${scale})`;
       scaleEl.style.transformOrigin = 'top left';
-      sheet.style.width = `${CARD_LAYOUT_WIDTH * scale}px`;
-      sheet.style.height = `${cardHeight * scale}px`;
+      sizer.style.width = `${visualWidth}px`;
+      sizer.style.height = `${visualHeight}px`;
+      sizer.style.overflow = fits ? 'visible' : 'hidden';
+      sheet.style.width = `${visualWidth}px`;
+      sheet.style.height = `${fits ? visualHeight : availableHeight}px`;
       sheet.style.maxHeight = 'none';
+      sheet.style.overflow = fits ? 'visible' : 'auto';
     };
 
     fit();
@@ -151,6 +163,10 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
       sheet.style.width = '';
       sheet.style.height = '';
       sheet.style.maxHeight = '';
+      sheet.style.overflow = '';
+      sizer.style.width = '';
+      sizer.style.height = '';
+      sizer.style.overflow = '';
     };
   }, [open, centered, peek]);
 
@@ -183,8 +199,10 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
         aria-modal={peek ? 'false' : 'true'}
       >
         {useCenter ? (
-          <div ref={scaleRef} className="create-sheet-scale">
-            {sheetBody}
+          <div ref={sizerRef} className="create-sheet-sizer">
+            <div ref={scaleRef} className="create-sheet-scale">
+              {sheetBody}
+            </div>
           </div>
         ) : sheetBody}
       </div>
