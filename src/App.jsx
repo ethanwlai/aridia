@@ -1074,20 +1074,25 @@ const App = () => {
 
   useEffect(() => {
     if (isDrawerChrome) return undefined;
+    const viewKeys = { d: 'day', w: 'week', m: 'month', y: 'year' };
     const onKey = (event) => {
-      if (event.key !== 't' && event.key !== 'T') return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const viewModeKey = viewKeys[key];
+      if (key !== 't' && !viewModeKey) return;
+      if (viewModeKey && event.repeat) return;
       const target = event.target;
       if (target instanceof HTMLElement) {
         const tag = target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
       }
       event.preventDefault();
-      toggleDashboard();
+      if (key === 't') toggleDashboard();
+      else handleSetViewMode(viewModeKey);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [isDrawerChrome, toggleDashboard]);
+  }, [isDrawerChrome, toggleDashboard, handleSetViewMode]);
 
   // Drag event handlers (with snap). Transitions stay off while the pointer
   // is down so the shell tracks 1:1; mouseup restores the ease for the snap.
