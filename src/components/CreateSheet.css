@@ -236,6 +236,50 @@ html.layout-drawer .create-sheet.is-centered .task-creation-card.is-spread .task
   overflow: auto;
 }
 
+html.layout-compact .create-sheet.is-centered .create-sheet-scale {
+  width: 400px;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card {
+  width: 400px;
+  min-height: 0;
+  height: auto;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread {
+  height: auto;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread .card-content {
+  height: auto;
+  min-height: 0;
+  gap: 0.7rem;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread .task-desc-wrap {
+  flex: 0 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread .task-desc-area {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: 1.4em;
+  overflow-y: hidden;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread .task-title-input {
+  padding-right: 14.75rem;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread .pill-row-combined {
+  align-self: stretch;
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
 html.layout-compact .create-sheet.is-centered .task-desc-wrap input {
   overflow: hidden;
   white-space: nowrap;

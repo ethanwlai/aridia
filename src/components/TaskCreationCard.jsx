@@ -1840,6 +1840,11 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
     }
   }, [editingTask, taskTypes, eventOnly]);
 
+  React.useLayoutEffect(() => {
+    if (!spreadLayout || !isCompact) return;
+    cardRef.current?.dispatchEvent(new Event('aridia-desc-fit', { bubbles: true }));
+  }, [description, spreadLayout, isCompact]);
+
   // Close dropdown if clicked outside
   React.useEffect(() => {
     function handleClickOutside(event) {
@@ -2284,7 +2289,9 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
               color: taskType === 'School' ? '#1565c0' : TASK_TYPE_COLORS[taskType],
               cursor: 'pointer',
               position: 'absolute',
-              left: `${228 + taskTypePillLeftOffset}px`,
+              ...(isCompact && spreadLayout
+                ? { right: '6.75rem', left: 'auto' }
+                : { left: `${228 + taskTypePillLeftOffset}px` }),
               top: 0,
               borderRadius: 999,
               fontSize: 12,
