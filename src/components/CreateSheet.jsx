@@ -20,6 +20,7 @@ function viewportBox() {
 
 const PEEK_FADE_MS = 180;
 const CARD_LAYOUT_WIDTH = 430;
+const COMPACT_CARD_LAYOUT_WIDTH = 400;
 const CENTER_SCALE_CAP = 0.92;
 
 export default function CreateSheet({ open, onClose, children, peek = false, centered = false }) {
@@ -119,19 +120,57 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
       const padY = (Number.parseFloat(styles.paddingTop) || 0) + (Number.parseFloat(styles.paddingBottom) || 0);
       const availableWidth = box.width - padX;
       const availableHeight = box.height - padY;
-      const cardHeight = scaleEl.scrollHeight;
-      if (cardHeight <= 0 || availableWidth <= 0 || availableHeight <= 0) return;
+      if (availableWidth <= 0 || availableHeight <= 0) return;
 
       const compact = document.documentElement.classList.contains('layout-compact');
       const scaleCap = compact ? CENTER_SCALE_CAP : 1;
+      const layoutWidth = compact ? COMPACT_CARD_LAYOUT_WIDTH : CARD_LAYOUT_WIDTH;
       const scale = Math.min(scaleCap, availableWidth / CARD_LAYOUT_WIDTH);
-      const visualWidth = CARD_LAYOUT_WIDTH * scale;
-      const visualHeight = cardHeight * scale;
-      const fits = visualHeight <= availableHeight + 1;
 
-      scaleEl.style.width = `${CARD_LAYOUT_WIDTH}px`;
+      scaleEl.style.width = `${layoutWidth}px`;
       scaleEl.style.transform = `scale(${scale})`;
       scaleEl.style.transformOrigin = 'top left';
+
+      const area = scaleEl.querySelector('.task-desc-area');
+      const card = scaleEl.querySelector('.task-creation-card');
+      if (area) {
+        if (compact) {
+          const maxLayout = availableHeight / scale;
+          area.rows = 1;
+          area.style.height = 'auto';
+          area.style.overflowY = 'hidden';
+          if (card) {
+            card.style.maxHeight = '';
+            card.style.overflowY = '';
+          }
+          const contentHeight = area.scrollHeight;
+          area.style.height = `${contentHeight}px`;
+          const natural = scaleEl.scrollHeight;
+          if (natural > maxLayout + 1) {
+            const capped = Math.max(44, Math.floor(contentHeight - (natural - maxLayout)));
+            area.style.height = `${capped}px`;
+            area.style.overflowY = 'auto';
+            if (card && scaleEl.scrollHeight > maxLayout + 1) {
+              card.style.maxHeight = `${Math.floor(maxLayout)}px`;
+              card.style.overflowY = 'auto';
+            }
+          }
+        } else {
+          area.rows = 2;
+          area.style.height = '';
+          area.style.overflowY = '';
+          if (card) {
+            card.style.maxHeight = '';
+            card.style.overflowY = '';
+          }
+        }
+      }
+
+      const cardHeight = scaleEl.scrollHeight;
+      if (cardHeight <= 0) return;
+      const visualWidth = layoutWidth * scale;
+      const visualHeight = cardHeight * scale;
+      const fits = visualHeight <= availableHeight + 1;
       sizer.style.width = `${visualWidth}px`;
       sizer.style.height = `${visualHeight}px`;
       sizer.style.overflow = fits ? 'visible' : 'hidden';
@@ -142,6 +181,11 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
     };
 
     fit();
+    const onDescriptionInput = (event) => {
+      if (event.target?.classList?.contains('task-desc-area')) fit();
+    };
+    scaleEl.addEventListener('input', onDescriptionInput);
+    scaleEl.addEventListener('aridia-desc-fit', fit);
     const observer = new ResizeObserver(fit);
     observer.observe(scaleEl);
     const viewport = window.visualViewport;
@@ -151,9 +195,22 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
 
     return () => {
       observer.disconnect();
+      scaleEl.removeEventListener('input', onDescriptionInput);
+      scaleEl.removeEventListener('aridia-desc-fit', fit);
       viewport?.removeEventListener('resize', fit);
       viewport?.removeEventListener('scroll', fit);
       window.removeEventListener('resize', fit);
+      const area = scaleEl.querySelector('.task-desc-area');
+      const card = scaleEl.querySelector('.task-creation-card');
+      if (area) {
+        area.rows = 2;
+        area.style.height = '';
+        area.style.overflowY = '';
+      }
+      if (card) {
+        card.style.maxHeight = '';
+        card.style.overflowY = '';
+      }
       overlay.style.top = '';
       overlay.style.left = '';
       overlay.style.width = '';
