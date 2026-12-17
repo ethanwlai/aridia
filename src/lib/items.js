@@ -31,10 +31,8 @@ export function loadLocalTasks() {
     const saved = localStorage.getItem(TASKS_STORAGE_KEY);
     if (!saved) return seed;
     const parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed) || parsed.length === 0) return seed;
-    const have = new Set(parsed.map((item) => item.id));
-    const missing = seed.filter((item) => !have.has(item.id));
-    return missing.length ? [...parsed, ...missing] : parsed;
+    if (!Array.isArray(parsed)) return seed;
+    return parsed;
   } catch {
     return seed;
   }

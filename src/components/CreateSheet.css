@@ -278,6 +278,14 @@ html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread .pil
   max-width: 100%;
   min-width: 0;
   flex-wrap: nowrap;
+  overflow: visible;
+}
+
+html.layout-compact .create-sheet.is-centered .task-creation-card.is-spread .pill-duration {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  overflow: visible;
 }
 
 html.layout-compact .create-sheet.is-centered .task-desc-wrap input {

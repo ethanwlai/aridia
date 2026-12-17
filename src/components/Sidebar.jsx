@@ -49,7 +49,6 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
   const [weatherError, setWeatherError] = useState(null);
   // Override map: undefined = default (open if the day has tasks), true = forced open, false = user-collapsed
   const [expandedDays, setExpandedDays] = useState({});
-  const API_KEY = '10b3b3424c0a034c748c889bdcd8ee4e'; // <-- your API key
 
   // Weekly weather snapshot storage functions
   const storeWeeklyWeatherSnapshot = useCallback((weekStartDate, weatherData) => {
@@ -245,7 +244,11 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
     // Fetch fresh weather data
     setWeatherLoading(true);
     setWeatherError(null);
-    fetch(`https://api.openweathermap.org/data/3.0/onecall?lat=${coords.lat}&lon=${coords.lon}&exclude=minutely,hourly,alerts&units=imperial&appid=${API_KEY}`)
+    const params = new URLSearchParams({
+      lat: String(coords.lat),
+      lon: String(coords.lon),
+    });
+    fetch(`/api/weather?${params.toString()}`)
       .then(res => {
         if (!res.ok) {
           throw new Error(`Weather API error: ${res.status}`);

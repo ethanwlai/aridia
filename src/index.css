@@ -1488,6 +1488,24 @@ html.layout-drawer .task-list-item .task-actions-dropdown-trigger {
   opacity: 1 !important;
 }
 
+html.pointer-coarse .task-edit-btn,
+html.pointer-coarse .task-delete-btn,
+html.pointer-coarse .task-complete-btn,
+html.pointer-coarse .task-actions-dropdown-trigger,
+html.pointer-coarse .day-block-action {
+  opacity: 1 !important;
+}
+
+html.pointer-coarse .calendar-grid--condensed .task-action-buttons-inline,
+html.pointer-coarse .calendar-grid--condensed .task-action-buttons-long,
+html.pointer-coarse .calendar-grid--condensed .task-action-buttons,
+html.pointer-coarse .calendar-grid--condensed .task-edit-btn,
+html.pointer-coarse .calendar-grid--condensed .task-delete-btn,
+html.pointer-coarse .calendar-grid--condensed .task-complete-btn,
+html.pointer-coarse .calendar-grid--condensed .task-actions-dropdown-trigger {
+  display: flex !important;
+}
+
 @media (hover: none) {
   .calendar-time-block.is-selected .task-delete-btn,
   .calendar-time-block.is-selected .task-complete-btn,
