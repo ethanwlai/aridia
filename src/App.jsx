@@ -1605,7 +1605,7 @@ const App = () => {
                       tasks={tasks}
                       panelDate={panelDate}
                       onDayClick={setPanelDate}
-                      onDayDoubleClick={isDrawerChrome ? undefined : openDayView}
+                      onDayDoubleClick={openDayView}
                       onMonthTitleClick={openMonthView}
                       highlightedItem={highlightedItem}
                       locateToken={locateToken}
@@ -1617,7 +1617,7 @@ const App = () => {
                       tasks={tasks}
                       panelDate={panelDate}
                       onDayClick={setPanelDate}
-                      onDayDoubleClick={isDrawerChrome ? undefined : openDayView}
+                      onDayDoubleClick={openDayView}
                       highlightedItem={highlightedItem}
                       onHighlightItem={handleHighlightItem}
                       compact={isCompact}

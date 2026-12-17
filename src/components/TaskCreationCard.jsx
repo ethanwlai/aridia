@@ -62,10 +62,50 @@ const DatePillsInput = forwardRef(({ value, onClick, isDatePickerOpen }, ref) =>
   );
 });
 
+function isWholeInRange(value, min, max) {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+function isValidDate(date) {
+  return date instanceof Date && !Number.isNaN(date.getTime());
+}
+
+function clockHourFrom24(hour24) {
+  if (!isWholeInRange(hour24, 0, 23)) return null;
+  if (hour24 === 0 || hour24 === 12) return 12;
+  return hour24 < 12 ? hour24 : hour24 - 12;
+}
+
+function hour24FromClock(displayHour, isPM) {
+  if (!isWholeInRange(displayHour, 1, 12)) return null;
+  if (displayHour === 12) return isPM ? 12 : 0;
+  return isPM ? displayHour + 12 : displayHour;
+}
+
+function dateFromTimeParts(hour, minute) {
+  if (!isWholeInRange(hour, 0, 23) || !isWholeInRange(minute, 0, 59)) return null;
+  const date = new Date();
+  date.setHours(hour, minute, 0, 0);
+  return isValidDate(date) ? date : null;
+}
+
+function durationFromParts(hours, minutes) {
+  if (!isWholeInRange(hours, 0, 11) || !isWholeInRange(minutes, 0, 59)) return null;
+  return hours * 60 + minutes;
+}
+
+function parseClockString(timeStr) {
+  if (typeof timeStr !== 'string') return null;
+  const [hours, minutes] = timeStr.split(':').map(Number);
+  if (!isWholeInRange(hours, 0, 23) || !isWholeInRange(minutes, 0, 59)) return null;
+  return { hours, minutes };
+}
+
 const formatTime = (date, mode = '24') => {
-  if (!date) return '--:--';
+  if (!isValidDate(date)) return '--:--';
   let hours = date.getHours();
   let minutes = date.getMinutes();
+  if (!isWholeInRange(hours, 0, 23) || !isWholeInRange(minutes, 0, 59)) return '--:--';
   if (mode === '12') {
     const ampm = hours >= 12 ? 'PM' : 'AM';
     hours = hours % 12 || 12;
@@ -89,7 +129,7 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   };
   // Set default value to current time rounded up for start time, or 00:00 for end time
   const getDefaultValue = () => {
-    if (value) return value;
+    if (isValidDate(value)) return value;
     if (timePickerTarget === 'start') {
       return getCurrentTimeRoundedUp();
     }
@@ -99,12 +139,7 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   const [selectedHour, setSelectedHour] = useState(getDefaultValue().getHours());
   const [selectedMinute, setSelectedMinute] = useState(getDefaultValue().getMinutes());
   // Initialize hourInput with 12-hour format
-  const getInitialDisplayHour = (hour24) => {
-    if (hour24 === 0) return 12; // 0 = 12 AM
-    if (hour24 === 12) return 12; // 12 = 12 PM
-    if (hour24 < 12) return hour24; // 1-11 AM
-    return hour24 - 12; // 13-23 PM -> 1-11
-  };
+  const getInitialDisplayHour = (hour24) => clockHourFrom24(hour24) ?? 12;
   const [hourInput, setHourInput] = useState(getInitialDisplayHour(selectedHour).toString().padStart(2, '0'));
   const [minuteInput, setMinuteInput] = useState(selectedMinute.toString().padStart(2, '0'));
   const [dragging, setDragging] = useState(false);
@@ -140,75 +175,41 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   const minuteLabels = Array.from({length: 12}, (_, i) => i*5); // 0, 5, ..., 55
   // Sync selected values with value prop
   useEffect(() => {
-    if (value) {
-      const newHour = value.getHours();
-      const newMinute = value.getMinutes();
-      setSelectedHour(newHour);
-      setSelectedMinute(newMinute);
-      setPendingHour(newHour);
-      setPendingMinute(newMinute);
-      // Sync AM/PM state
-      setIsPM(newHour >= 12);
-    }
+    if (!isValidDate(value)) return;
+    const newHour = value.getHours();
+    const newMinute = value.getMinutes();
+    if (!isWholeInRange(newHour, 0, 23) || !isWholeInRange(newMinute, 0, 59)) return;
+    setSelectedHour(newHour);
+    setSelectedMinute(newMinute);
+    setPendingHour(newHour);
+    setPendingMinute(newMinute);
+    setIsPM(newHour >= 12);
   }, [value]);
   // Sync input fields with selected values - convert 24-hour to 12-hour display
-  useEffect(() => { 
-    if (!hourInputFocused) {
-      // Convert 24-hour format to 12-hour display format
-      let displayHour;
-      if (selectedHour === 0) {
-        displayHour = 12; // 0 = 12 AM
-      } else if (selectedHour === 12) {
-        displayHour = 12; // 12 = 12 PM
-      } else if (selectedHour < 12) {
-        displayHour = selectedHour; // 1-11 AM
-      } else {
-        displayHour = selectedHour - 12; // 13-23 PM -> 1-11
-      }
-      setHourInput(displayHour.toString().padStart(2, '0')); 
-    }
+  useEffect(() => {
+    if (hourInputFocused) return;
+    const displayHour = clockHourFrom24(selectedHour);
+    if (displayHour == null) return;
+    setHourInput(String(displayHour).padStart(2, '0'));
   }, [selectedHour, hourInputFocused]);
-  useEffect(() => { 
-    if (!minuteInputFocused) {
-      setMinuteInput(selectedMinute.toString().padStart(2, '0')); 
-    }
+  useEffect(() => {
+    if (minuteInputFocused) return;
+    if (!isWholeInRange(selectedMinute, 0, 59)) return;
+    setMinuteInput(String(selectedMinute).padStart(2, '0'));
   }, [selectedMinute, minuteInputFocused]);
   // Update input display based on hover state - convert to 12-hour display
   useEffect(() => {
-    if (step === 'hour' && hoveredValue !== null && !hourInputFocused) {
-      // Convert 24-hour hoveredValue to 12-hour display
-      let displayHour;
-      if (hoveredValue === 0) {
-        displayHour = 12; // 0 = 12 AM
-      } else if (hoveredValue === 12) {
-        displayHour = 12; // 12 = 12 PM
-      } else if (hoveredValue < 12) {
-        displayHour = hoveredValue; // 1-11 AM
-      } else {
-        displayHour = hoveredValue - 12; // 13-23 PM -> 1-11
-      }
-      setHourInput(displayHour.toString().padStart(2, '0'));
-    } else if (step === 'hour' && !hourInputFocused) {
-      // Convert 24-hour selectedHour to 12-hour display
-      let displayHour;
-      if (selectedHour === 0) {
-        displayHour = 12; // 0 = 12 AM
-      } else if (selectedHour === 12) {
-        displayHour = 12; // 12 = 12 PM
-      } else if (selectedHour < 12) {
-        displayHour = selectedHour; // 1-11 AM
-      } else {
-        displayHour = selectedHour - 12; // 13-23 PM -> 1-11
-      }
-      setHourInput(displayHour.toString().padStart(2, '0'));
-    }
+    if (hourInputFocused || step !== 'hour') return;
+    const source = hoveredValue !== null ? hoveredValue : selectedHour;
+    const displayHour = clockHourFrom24(source);
+    if (displayHour == null) return;
+    setHourInput(String(displayHour).padStart(2, '0'));
   }, [hoveredValue, step, selectedHour, hourInputFocused]);
   useEffect(() => {
-    if (step === 'minute' && hoveredValue !== null && !minuteInputFocused) {
-      setMinuteInput(hoveredValue.toString().padStart(2, '0'));
-    } else if (step === 'minute' && !minuteInputFocused) {
-      setMinuteInput(selectedMinute.toString().padStart(2, '0'));
-    }
+    if (minuteInputFocused || step !== 'minute') return;
+    const minute = hoveredValue !== null ? hoveredValue : selectedMinute;
+    if (!isWholeInRange(minute, 0, 59)) return;
+    setMinuteInput(String(minute).padStart(2, '0'));
   }, [hoveredValue, step, selectedMinute, minuteInputFocused]);
   // Reset step to 'hour' when switching between start/end time
   useEffect(() => {
@@ -289,56 +290,26 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   };
 
   const updateHourSelection = useCallback((displayHour) => {
-    // Convert 12-hour display (1-12) to 24-hour format (0-23)
-    let hour24;
-    if (displayHour === 12) {
-      hour24 = isPM ? 12 : 0; // 12 PM = 12, 12 AM = 0
-    } else {
-      hour24 = isPM ? displayHour + 12 : displayHour; // PM: add 12, AM: keep as is
-    }
-    
+    const hour24 = hour24FromClock(displayHour, isPM);
+    const next = dateFromTimeParts(hour24, selectedMinute);
+    if (!next) return;
     setSelectedHour(hour24);
-    // Display hour in 12-hour format
-    setHourInput(displayHour.toString().padStart(2, '0'));
+    setHourInput(String(displayHour).padStart(2, '0'));
     setPendingHour(hour24);
-    // Update the time pill in real-time
-    const d = new Date();
-    d.setHours(hour24, selectedMinute, 0, 0);
-    onChange(d);
+    onChange(next);
   }, [selectedMinute, onChange, isPM]);
 
   // Handle AM/PM toggle
   const handleAMPMToggle = useCallback((newIsPM) => {
+    const displayHour = clockHourFrom24(selectedHour);
+    const newHour24 = hour24FromClock(displayHour, newIsPM);
+    const next = dateFromTimeParts(newHour24, selectedMinute);
+    if (!next) return;
     setIsPM(newIsPM);
-    
-    // Get current display hour (1-12) from 24-hour format
-    let displayHour;
-    if (selectedHour === 0) {
-      displayHour = 12; // 0 = 12 AM
-    } else if (selectedHour === 12) {
-      displayHour = 12; // 12 = 12 PM
-    } else if (selectedHour < 12) {
-      displayHour = selectedHour; // 1-11 AM
-    } else {
-      displayHour = selectedHour - 12; // 13-23 PM -> 1-11
-    }
-    
-    // Convert display hour to new 24-hour format based on new AM/PM
-    let newHour24;
-    if (displayHour === 12) {
-      newHour24 = newIsPM ? 12 : 0; // 12 PM = 12, 12 AM = 0
-    } else {
-      newHour24 = newIsPM ? displayHour + 12 : displayHour; // PM: add 12, AM: keep as is
-    }
-    
     setSelectedHour(newHour24);
-    setHourInput(displayHour.toString().padStart(2, '0'));
+    setHourInput(String(displayHour).padStart(2, '0'));
     setPendingHour(newHour24);
-    
-    // Update the time pill in real-time
-    const d = new Date();
-    d.setHours(newHour24, selectedMinute, 0, 0);
-    onChange(d);
+    onChange(next);
   }, [selectedHour, selectedMinute, onChange]);
   const handleHourSelect = useCallback((h) => {
     updateHourSelection(h);
@@ -352,12 +323,12 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
     }
   }, [updateHourSelection, timePickerTarget]);
   const handleMinuteSelect = useCallback((m, eventType = 'click', event = null) => {
+    const next = dateFromTimeParts(selectedHour, m);
+    if (!next) return;
     setSelectedMinute(m);
-    setMinuteInput(m.toString().padStart(2, '0'));
+    setMinuteInput(String(m).padStart(2, '0'));
     setPendingMinute(m);
-    const d = new Date();
-    d.setHours(selectedHour, m, 0, 0);
-    onChange(d);
+    onChange(next);
     // Mark as user inputted and reset automatic flag
     setInteractionState({ hasUserInput: true, isAutomatic: false });
     if (timePickerTarget === 'start') {
@@ -385,7 +356,7 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
     const y = e.clientY - rect.top - rect.height/2;
     const angle = Math.atan2(y, x) + Math.PI/2;
     let minute = Math.round(((angle + 2*Math.PI) % (2*Math.PI)) / (2*Math.PI) * 60) % 60;
-    return minute;
+    return isWholeInRange(minute, 0, 59) ? minute : null;
   }, []);
   // Calculate hour from mouse position
   const calculateHourFromPosition = useCallback((e) => {
@@ -401,7 +372,7 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
     
     let idx = Math.round(((angle + 2*Math.PI) % (2*Math.PI)) / (2*Math.PI) * 12) % 12;
     let h = hours[idx];
-    return h;
+    return isWholeInRange(h, 1, 12) ? h : null;
   }, [hours]);
   // Handle mouse move for hover
   const handleCircleMouseMove = useCallback((e) => {
@@ -434,10 +405,13 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   // Drag logic
   const handleDrag = useCallback((e) => {
     if (!circleRef.current) return;
+    const point = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+    if (!point || !Number.isFinite(point.clientX) || !Number.isFinite(point.clientY)) return;
     const rect = circleRef.current.getBoundingClientRect();
-    const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left - rect.width/2;
-    const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top - rect.height/2;
+    const x = point.clientX - rect.left - rect.width/2;
+    const y = point.clientY - rect.top - rect.height/2;
     const angle = Math.atan2(y, x) + Math.PI/2;
+    if (!Number.isFinite(angle)) return;
     if (step === 'hour') {
       const r = Math.sqrt(x*x + y*y);
       // Only work if click is within the circle
@@ -445,9 +419,11 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
       
       let idx = Math.round(((angle + 2*Math.PI) % (2*Math.PI)) / (2*Math.PI) * 12) % 12;
       let h = hours[idx];
+      if (!isWholeInRange(h, 1, 12)) return;
       updateHourSelection(h);
     } else {
       let minute = Math.round(((angle + 2*Math.PI) % (2*Math.PI)) / (2*Math.PI) * 60) % 60;
+      if (!isWholeInRange(minute, 0, 59)) return;
       setLastDraggedMinute(minute); // Track last dragged minute
       handleMinuteSelect(minute); // This will update the pill in real time, but not close the picker
     }
@@ -518,11 +494,9 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   };
   // Helper function to apply current selection
   const applyCurrentSelection = useCallback(() => {
-    if (selectedHour === '' || isNaN(selectedHour) || selectedHour < 0 || selectedHour > 23) return;
-    if (selectedMinute === '' || isNaN(selectedMinute) || selectedMinute < 0 || selectedMinute > 59) return;
-    const d = new Date();
-    d.setHours(Number(selectedHour), Number(selectedMinute), 0, 0);
-    onChange(d);
+    const next = dateFromTimeParts(selectedHour, selectedMinute);
+    if (!next) return;
+    onChange(next);
   }, [selectedHour, selectedMinute, onChange]);
   // Input handlers
   const handleHourInputChange = (e) => {
@@ -530,48 +504,26 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
     if (val.length > 2) val = val.slice(0, 2);
     setHourInput(val);
     setHourInputError(false); // Clear error when user types
-    if (val === '') {
-      setPendingHour('');
-      setSelectedHour('');
-      return;
-    }
-    const displayHour = parseInt(val, 10);
-    // Validate 12-hour format (1-12)
-    if (!isNaN(displayHour) && displayHour >= 1 && displayHour <= 12) {
-      // Convert 12-hour display to 24-hour format
-      let hour24;
-      if (displayHour === 12) {
-        hour24 = isPM ? 12 : 0; // 12 PM = 12, 12 AM = 0
-      } else {
-        hour24 = isPM ? displayHour + 12 : displayHour; // PM: add 12, AM: keep as is
-      }
-      setPendingHour(hour24);
-      setSelectedHour(hour24);
-      // Update the time pill in real-time
-      const d = new Date();
-      d.setHours(hour24, selectedMinute, 0, 0);
-      onChange(d);
-    }
+    if (val === '') return;
+    const hour24 = hour24FromClock(parseInt(val, 10), isPM);
+    const next = dateFromTimeParts(hour24, selectedMinute);
+    if (!next) return;
+    setPendingHour(hour24);
+    setSelectedHour(hour24);
+    onChange(next);
   };
   const handleMinuteInputChange = (e) => {
     let val = e.target.value.replace(/\D/g, '');
     if (val.length > 2) val = val.slice(0, 2);
     setMinuteInput(val);
     setMinuteInputError(false); // Clear error when user types
-    if (val === '') {
-      setPendingMinute('');
-      setSelectedMinute('');
-      return;
-    }
+    if (val === '') return;
     const num = parseInt(val, 10);
-    if (!isNaN(num) && num >= 0 && num <= 59) {
-      setPendingMinute(num);
-      setSelectedMinute(num);
-      // Update the time pill in real-time
-      const d = new Date();
-      d.setHours(selectedHour, num, 0, 0);
-      onChange(d);
-    }
+    const next = dateFromTimeParts(selectedHour, num);
+    if (!next) return;
+    setPendingMinute(num);
+    setSelectedMinute(num);
+    onChange(next);
   };
   // Handle input focus - always clear when clicked
   const handleHourInputFocus = () => {
@@ -595,53 +547,22 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   // Handle input blur - validate and apply (12-hour format)
   const handleHourInputBlur = () => {
     setHourInputFocused(false);
+    const restoreHour = () => {
+      const displayHour = clockHourFrom24(selectedHour);
+      if (displayHour != null) setHourInput(String(displayHour).padStart(2, '0'));
+    };
     const val = hourInput.trim();
-    if (val === '') {
-      // Convert 24-hour to 12-hour display
-      let displayHour;
-      if (selectedHour === 0) {
-        displayHour = 12; // 0 = 12 AM
-      } else if (selectedHour === 12) {
-        displayHour = 12; // 12 = 12 PM
-      } else if (selectedHour < 12) {
-        displayHour = selectedHour; // 1-11 AM
-      } else {
-        displayHour = selectedHour - 12; // 13-23 PM -> 1-11
-      }
-      setHourInput(displayHour.toString().padStart(2, '0'));
+    const hour24 = hour24FromClock(parseInt(val, 10), isPM);
+    const next = dateFromTimeParts(hour24, selectedMinute);
+    if (val === '' || !next) {
+      if (val !== '') setHourInputError(true);
+      restoreHour();
       return;
     }
-    const displayHour = parseInt(val, 10);
-    // Validate 12-hour format (1-12)
-    if (isNaN(displayHour) || displayHour < 1 || displayHour > 12) {
-      setHourInputError(true);
-      // Convert 24-hour to 12-hour display for error fallback
-      let fallbackDisplayHour;
-      if (selectedHour === 0) {
-        fallbackDisplayHour = 12;
-      } else if (selectedHour === 12) {
-        fallbackDisplayHour = 12;
-      } else if (selectedHour < 12) {
-        fallbackDisplayHour = selectedHour;
-      } else {
-        fallbackDisplayHour = selectedHour - 12;
-      }
-      setHourInput(fallbackDisplayHour.toString().padStart(2, '0'));
-      return;
-    }
-    // Convert 12-hour display to 24-hour format
-    let hour24;
-    if (displayHour === 12) {
-      hour24 = isPM ? 12 : 0; // 12 PM = 12, 12 AM = 0
-    } else {
-      hour24 = isPM ? displayHour + 12 : displayHour; // PM: add 12, AM: keep as is
-    }
-    // Valid value - apply it and mark as user input
     setSelectedHour(hour24);
-    setHourInput(displayHour.toString().padStart(2, '0'));
-    const d = new Date();
-    d.setHours(hour24, selectedMinute, 0, 0);
-    onChange(d);
+    setHourInput(String(parseInt(val, 10)).padStart(2, '0'));
+    setPendingHour(hour24);
+    onChange(next);
     // Mark as user inputted and reset automatic flag
     setInteractionState({ hasUserInput: true, isAutomatic: false });
     if (timePickerTarget === 'start') {
@@ -652,23 +573,23 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   };
   const handleMinuteInputBlur = () => {
     setMinuteInputFocused(false);
+    const restoreMinute = () => {
+      if (isWholeInRange(selectedMinute, 0, 59)) {
+        setMinuteInput(String(selectedMinute).padStart(2, '0'));
+      }
+    };
     const val = minuteInput.trim();
-    if (val === '') {
-      setMinuteInput(selectedMinute.toString().padStart(2, '0'));
-      return;
-    }
     const num = parseInt(val, 10);
-    if (isNaN(num) || num < 0 || num > 59) {
-      setMinuteInputError(true);
-      setMinuteInput(selectedMinute.toString().padStart(2, '0'));
+    const next = dateFromTimeParts(selectedHour, num);
+    if (val === '' || !next) {
+      if (val !== '') setMinuteInputError(true);
+      restoreMinute();
       return;
     }
-    // Valid value - apply it and mark as user input
     setSelectedMinute(num);
-    setMinuteInput(num.toString().padStart(2, '0'));
-    const d = new Date();
-    d.setHours(selectedHour, num, 0, 0);
-    onChange(d);
+    setMinuteInput(String(num).padStart(2, '0'));
+    setPendingMinute(num);
+    onChange(next);
     // Mark as user inputted and reset automatic flag
     setInteractionState({ hasUserInput: true, isAutomatic: false });
     if (timePickerTarget === 'start') {
@@ -919,19 +840,19 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
 const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) => {
   // Helper to convert minutes to hours and minutes
   const minutesToHoursMinutes = (totalMinutes) => {
+    if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return { hours: 0, minutes: 0 };
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return { hours: 0, minutes: 0 };
     return { hours, minutes };
   };
 
   // Helper to convert hours and minutes to total minutes
-  const hoursMinutesToMinutes = (hours, minutes) => {
-    return hours * 60 + minutes;
-  };
+  const hoursMinutesToMinutes = (hours, minutes) => durationFromParts(hours, minutes);
 
   // Helper to format duration for display
   const formatDuration = (totalMinutes) => {
-    if (totalMinutes === 0) return '0m';
+    if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return '0m';
     const { hours, minutes } = minutesToHoursMinutes(totalMinutes);
     if (hours === 0) return `${minutes}m`;
     if (minutes === 0) return `${hours}h`;
@@ -940,7 +861,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
 
   // Set default value to 30 minutes if no value provided
   const getDefaultValue = () => {
-    if (value !== undefined) return value;
+    if (Number.isFinite(value) && value >= 0) return value;
     return 30; // Default to 30 minutes
   };
 
@@ -984,39 +905,34 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
 
   // Sync selected values with value prop
   useEffect(() => {
-    if (value !== undefined) {
-      const { hours, minutes } = minutesToHoursMinutes(value);
-      setSelectedHours(hours);
-      setSelectedMinutes(minutes);
-    }
+    const total = durationFromParts(Math.floor(Number(value) / 60), Number(value) % 60);
+    if (total == null) return;
+    setSelectedHours(Math.floor(total / 60));
+    setSelectedMinutes(total % 60);
   }, [value]);
 
   // Sync input fields with selected values
-  useEffect(() => { 
-    if (!hourInputFocused) {
-      setHourInput(selectedHours.toString()); 
-    }
+  useEffect(() => {
+    if (hourInputFocused || !isWholeInRange(selectedHours, 0, 11)) return;
+    setHourInput(String(selectedHours));
   }, [selectedHours, hourInputFocused]);
-  useEffect(() => { 
-    if (!minuteInputFocused) {
-      setMinuteInput(selectedMinutes.toString().padStart(2, '0')); 
-    }
+  useEffect(() => {
+    if (minuteInputFocused || !isWholeInRange(selectedMinutes, 0, 59)) return;
+    setMinuteInput(String(selectedMinutes).padStart(2, '0'));
   }, [selectedMinutes, minuteInputFocused]);
 
   // Update input display based on hover state (like the time picker)
   useEffect(() => {
-    if (step === 'hour' && hoveredValue !== null && !hourInputFocused) {
-      setHourInput(hoveredValue.toString().padStart(2, '0'));
-    } else if (step === 'hour' && !hourInputFocused) {
-      setHourInput(selectedHours.toString().padStart(2, '0'));
-    }
+    if (hourInputFocused || step !== 'hour') return;
+    const hour = hoveredValue !== null ? hoveredValue : selectedHours;
+    if (!isWholeInRange(hour, 0, 11)) return;
+    setHourInput(String(hour).padStart(2, '0'));
   }, [hoveredValue, step, selectedHours, hourInputFocused]);
   useEffect(() => {
-    if (step === 'minute' && hoveredValue !== null && !minuteInputFocused) {
-      setMinuteInput(hoveredValue.toString().padStart(2, '0'));
-    } else if (step === 'minute' && !minuteInputFocused) {
-      setMinuteInput(selectedMinutes.toString().padStart(2, '0'));
-    }
+    if (minuteInputFocused || step !== 'minute') return;
+    const minute = hoveredValue !== null ? hoveredValue : selectedMinutes;
+    if (!isWholeInRange(minute, 0, 59)) return;
+    setMinuteInput(String(minute).padStart(2, '0'));
   }, [hoveredValue, step, selectedMinutes, minuteInputFocused]);
 
 
@@ -1085,12 +1001,14 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
 
   const updateDuration = useCallback((hours, minutes) => {
     const totalMinutes = hoursMinutesToMinutes(hours, minutes);
+    if (totalMinutes == null) return;
     onChange(totalMinutes);
   }, [onChange]);
 
   const handleHourSelect = useCallback((h) => {
+    if (!isWholeInRange(h, 0, 11)) return;
     setSelectedHours(h);
-    setHourInput(h.toString());
+    setHourInput(String(h));
     // Don't update duration yet - wait for minute selection
     setStep('minute');
   }, []);
@@ -1101,12 +1019,13 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
   }, [step]);
 
   const handleMinuteSelect = useCallback((m, eventType = 'click', event = null) => {
+    if (!isWholeInRange(m, 0, 59)) return;
     setSelectedMinutes(m);
-    setMinuteInput(m.toString().padStart(2, '0'));
+    setMinuteInput(String(m).padStart(2, '0'));
     // Update the duration with the new minute value - use functional update to ensure latest state
     setSelectedHours(currentHours => {
       const totalMinutes = hoursMinutesToMinutes(currentHours, m);
-      onChange(totalMinutes);
+      if (totalMinutes != null) onChange(totalMinutes);
       return currentHours; // Return same value to avoid changing state
     });
     // Auto-close the picker on mouse interaction
@@ -1117,9 +1036,8 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
 
   // Helper function to ensure duration calculation uses current input values
   const updateDurationFromCurrentInputs = useCallback(() => {
-    const currentHourInput = parseInt(hourInput, 10) || 0;
-    const currentMinuteInput = parseInt(minuteInput, 10) || 0;
-    const totalMinutes = hoursMinutesToMinutes(currentHourInput, currentMinuteInput);
+    const totalMinutes = durationFromParts(parseInt(hourInput, 10), parseInt(minuteInput, 10));
+    if (totalMinutes == null) return;
     onChange(totalMinutes);
   }, [hourInput, minuteInput, onChange]);
 
@@ -1138,7 +1056,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
     // Calculate which hour position we're at (0-11)
     const position = Math.round(((angle + 2*Math.PI) % (2*Math.PI)) / (2*Math.PI) * 12) % 12;
     const hour = hourPositions[position];
-    return hour;
+    return isWholeInRange(hour, 0, 11) ? hour : null;
   }, [hourPositions]);
 
   // Calculate minute from mouse position (simple version for dragging)
@@ -1156,7 +1074,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
     // Calculate which minute position we're at (0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55)
     const position = Math.round(((angle + 2*Math.PI) % (2*Math.PI)) / (2*Math.PI) * 12) % 12;
     const minute = clockPositions[position];
-    return minute;
+    return isWholeInRange(minute, 0, 59) ? minute : null;
   }, [clockPositions]);
 
   // Calculate total minutes from mouse position (controlled rotations with sequential validation)
@@ -1267,9 +1185,8 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
       if (hour !== null) {
         setSelectedHours(hour);
         setDraggedValue(hour);
-        // Update duration with dragged hour and current minute for real-time feedback
         const totalMinutes = hoursMinutesToMinutes(hour, selectedMinutes);
-        onChange(totalMinutes);
+        if (totalMinutes != null) onChange(totalMinutes);
       }
     } else {
       // In minute step, calculate minute from position and update selected minute
@@ -1277,9 +1194,8 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
       if (minute !== null) {
         setSelectedMinutes(minute);
         setDraggedValue(minute);
-        // Update duration with current hour and dragged minute for real-time feedback
         const totalMinutes = hoursMinutesToMinutes(selectedHours, minute);
-        onChange(totalMinutes);
+        if (totalMinutes != null) onChange(totalMinutes);
       }
     }
   }, [step, calculateHourFromPosition, calculateMinuteFromPosition, selectedHours, selectedMinutes, onChange]);
@@ -1367,7 +1283,9 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
       return;
     }
     
-    setDragStartPos({ x: e.touches[0].clientX, y: e.touches[0].clientY });
+    const touch = e.touches && e.touches[0];
+    if (!touch || !Number.isFinite(touch.clientX) || !Number.isFinite(touch.clientY)) return;
+    setDragStartPos({ x: touch.clientX, y: touch.clientY });
     // Only process the touch if it's on a valid position
     if (step === 'hour') {
       const hour = calculateHourFromPosition(e);
@@ -1382,11 +1300,12 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
     }
   }, [handleDrag, step, calculateHourFromPosition, calculateMinuteFromPosition]);
   const handleTouchMove = useCallback((e) => { 
-    if (dragStartPos && !isDragging) {
+    const touch = e.touches && e.touches[0];
+    if (dragStartPos && !isDragging && touch && Number.isFinite(touch.clientX) && Number.isFinite(touch.clientY)) {
       // Check if we've moved enough to start dragging
       const distance = Math.sqrt(
-        Math.pow(e.touches[0].clientX - dragStartPos.x, 2) + 
-        Math.pow(e.touches[0].clientY - dragStartPos.y, 2)
+        Math.pow(touch.clientX - dragStartPos.x, 2) + 
+        Math.pow(touch.clientY - dragStartPos.y, 2)
       );
       if (distance > 10) { // Increased threshold to 10px for better click detection
         setIsDragging(true);
@@ -1462,17 +1381,12 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
     if (val.length > 2) val = val.slice(0, 2);
     setHourInput(val);
     setHourInputError(false); // Clear error when user types
-    if (val === '') {
-      setSelectedHours(0);
-      return;
-    }
+    if (val === '') return;
     const num = parseInt(val, 10);
-    if (!isNaN(num) && num >= 0 && num <= 11) {
-      setSelectedHours(num);
-      // Update the duration pill in real-time
-      const totalMinutes = hoursMinutesToMinutes(num, selectedMinutes);
-      onChange(totalMinutes);
-    }
+    const totalMinutes = durationFromParts(num, selectedMinutes);
+    if (totalMinutes == null) return;
+    setSelectedHours(num);
+    onChange(totalMinutes);
   };
 
   const handleMinuteInputChange = (e) => {
@@ -1481,18 +1395,12 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
     setMinuteInput(val);
     setMinuteInputError(false); // Clear error when user types
 
-    if (val === '') {
-      setSelectedMinutes(0);
-      return;
-    }
+    if (val === '') return;
     const num = parseInt(val, 10);
-    if (!isNaN(num) && num >= 0 && num <= 59) {
-      setSelectedMinutes(num);
-      // Update the duration pill in real-time
-      const totalMinutes = hoursMinutesToMinutes(selectedHours, num);
-      onChange(totalMinutes);
-
-    }
+    const totalMinutes = durationFromParts(selectedHours, num);
+    if (totalMinutes == null) return;
+    setSelectedMinutes(num);
+    onChange(totalMinutes);
   };
 
   // Handle input focus - always clear when clicked
@@ -1515,41 +1423,39 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
   // Handle input blur - validate and apply
   const handleHourInputBlur = () => {
     setHourInputFocused(false);
+    const restore = () => {
+      if (isWholeInRange(selectedHours, 0, 11)) setHourInput(String(selectedHours));
+    };
     const val = hourInput.trim();
-    if (val === '') {
-      setHourInput(selectedHours.toString());
-      return;
-    }
     const num = parseInt(val, 10);
-    if (isNaN(num) || num < 0 || num > 11) {
-      setHourInputError(true);
-      setHourInput(selectedHours.toString());
+    const totalMinutes = durationFromParts(num, selectedMinutes);
+    if (val === '' || totalMinutes == null) {
+      if (val !== '') setHourInputError(true);
+      restore();
       return;
     }
-    // Valid value - apply it
     setSelectedHours(num);
-    setHourInput(num.toString());
-    const totalMinutes = hoursMinutesToMinutes(num, selectedMinutes);
+    setHourInput(String(num));
     onChange(totalMinutes);
   };
 
   const handleMinuteInputBlur = () => {
     setMinuteInputFocused(false);
+    const restore = () => {
+      if (isWholeInRange(selectedMinutes, 0, 59)) {
+        setMinuteInput(String(selectedMinutes).padStart(2, '0'));
+      }
+    };
     const val = minuteInput.trim();
-    if (val === '') {
-      setMinuteInput(selectedMinutes.toString().padStart(2, '0'));
-      return;
-    }
     const num = parseInt(val, 10);
-    if (isNaN(num) || num < 0 || num > 59) {
-      setMinuteInputError(true);
-      setMinuteInput(selectedMinutes.toString().padStart(2, '0'));
+    const totalMinutes = durationFromParts(selectedHours, num);
+    if (val === '' || totalMinutes == null) {
+      if (val !== '') setMinuteInputError(true);
+      restore();
       return;
     }
-    // Valid value - apply it
     setSelectedMinutes(num);
-    setMinuteInput(num.toString().padStart(2, '0'));
-    const totalMinutes = hoursMinutesToMinutes(selectedHours, num);
+    setMinuteInput(String(num).padStart(2, '0'));
     onChange(totalMinutes);
   };
 
@@ -1816,24 +1722,27 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
       
       // Parse startTime and endTime if they exist
       if (editingTask.startTime) {
-        // If it's a string like "14:30", parse it
         if (typeof editingTask.startTime === 'string') {
-          const [hours, minutes] = editingTask.startTime.split(':').map(Number);
-          const startDate = new Date();
-          startDate.setHours(hours, minutes || 0, 0, 0);
-          setStartTime(startDate);
-        } else if (editingTask.startTime instanceof Date) {
+          const parsed = parseClockString(editingTask.startTime);
+          if (parsed) {
+            const startDate = new Date();
+            startDate.setHours(parsed.hours, parsed.minutes, 0, 0);
+            setStartTime(startDate);
+          }
+        } else if (isValidDate(editingTask.startTime)) {
           setStartTime(editingTask.startTime);
         }
       }
       
       if (editingTask.endTime) {
         if (typeof editingTask.endTime === 'string') {
-          const [hours, minutes] = editingTask.endTime.split(':').map(Number);
-          const endDate = new Date();
-          endDate.setHours(hours, minutes || 0, 0, 0);
-          setEndTime(endDate);
-        } else if (editingTask.endTime instanceof Date) {
+          const parsed = parseClockString(editingTask.endTime);
+          if (parsed) {
+            const endDate = new Date();
+            endDate.setHours(parsed.hours, parsed.minutes, 0, 0);
+            setEndTime(endDate);
+          }
+        } else if (isValidDate(editingTask.endTime)) {
           setEndTime(editingTask.endTime);
         }
       }
@@ -1873,9 +1782,10 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
 
   // Helper to format duration for display
   const formatDuration = (totalMinutes) => {
-    if (totalMinutes === 0) return '0m';
+    if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return '0m';
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return '0m';
     if (hours === 0) return `${minutes}m`;
     if (minutes === 0) return `${hours}h`;
     return `${hours}h ${minutes}m`;
@@ -1887,7 +1797,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
     // If editing, call onUpdate instead
     if (editingTask && onUpdate) {
       if (creationType === 'event') {
-        if (!startTime || !endTime) return;
+        if (!isValidDate(startTime) || !isValidDate(endTime)) return;
         // Compute endDeadline if endTime is less than startTime (cross-day)
         let endDeadline = null;
         const startHour = startTime.getHours();
@@ -1936,7 +1846,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
     }
     
     if (creationType === 'event') {
-      if (!startTime || !endTime) return;
+      if (!isValidDate(startTime) || !isValidDate(endTime)) return;
       // Compute endDeadline if endTime is less than startTime (cross-day)
       let endDeadline = null;
       const startHour = startTime.getHours();
@@ -2031,17 +1941,18 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
 
   // Helper function to calculate end time (start time + 1 hour)
   const calculateEndTime = useCallback((startTime) => {
-    if (!startTime) return null;
+    if (!isValidDate(startTime)) return null;
     const endTime = new Date(startTime);
     endTime.setHours(endTime.getHours() + 1);
-    return endTime;
+    return isValidDate(endTime) ? endTime : null;
   }, []);
 
   // Handle start time completion - auto-transition to end time
   const handleStartTimeComplete = useCallback(() => {
-    if (startTime) {
+    if (isValidDate(startTime)) {
       const calculatedEndTime = new Date(startTime);
       calculatedEndTime.setHours(calculatedEndTime.getHours() + 1);
+      if (!isValidDate(calculatedEndTime)) return;
       setEndTime(calculatedEndTime);
       setAutomaticEndTime(true);
       setTimePickerTarget('end');
@@ -2477,7 +2388,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
                     }
                   }
                 }}
-              >{startTime ? formatTime(startTime, '24') : 'Start'}</span>
+              >{isValidDate(startTime) ? formatTime(startTime, '24') : 'Start'}</span>
               <span
                 className={`pill pill-time pill-time-trigger${showTimePicker && timePickerTarget === 'end' ? ' active' : ''}`}
                 tabIndex={0}
@@ -2500,7 +2411,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
                     }
                   }
                 }}
-              >{endTime ? formatTime(endTime, '24') : 'End'}</span>
+              >{isValidDate(endTime) ? formatTime(endTime, '24') : 'End'}</span>
             </>
           ) : (
             <span

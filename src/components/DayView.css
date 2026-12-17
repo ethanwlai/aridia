@@ -15,16 +15,24 @@
   color: #222;
 }
 
-/* Chevrons sit slightly higher than Week View; left stays 1.5rem */
+/* Chevrons sit slightly higher than Week View; left stays 1.5rem.
+   The bar is scaled from the top left, so its layout width is expanded
+   by that scale and then paints back inside the header. */
 .day-view .calendar-nav-bar {
   top: 1.6rem;
+  right: auto;
+  width: calc((100% - 3rem) / var(--nav-scale, 1));
   align-items: flex-start;
   overflow: visible;
 }
 
 .day-view-heading {
-  margin-left: 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin: 0 0 0 8px;
   min-width: 0;
+  flex: 1;
   line-height: 1;
 }
 
@@ -37,6 +45,27 @@
   letter-spacing: 0.04em;
   line-height: 1;
   white-space: nowrap;
+}
+
+.day-title-month {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day-title-day,
+.day-title-year,
+.day-title-weekday {
+  flex-shrink: 0;
+}
+
+.day-title-weekday {
+  min-width: 10ch;
+}
+
+.day-view .overview-today-btn {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .day-view-header {

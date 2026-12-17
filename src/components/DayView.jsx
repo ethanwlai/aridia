@@ -231,9 +231,12 @@ const DayView = ({
         prevLabel="Previous day"
         nextLabel="Next day"
       >
-        <div className="day-view-heading">
-          <h1 className="day-title">{format(selectedDate, 'EEEE')}</h1>
-        </div>
+        <h1 className="day-view-heading">
+          <span className="day-title day-title-month">{format(selectedDate, 'MMMM')}</span>
+          <span className="day-title day-title-day">{format(selectedDate, 'd')}</span>
+          <span className="day-title day-title-year">{format(selectedDate, 'yyyy')}</span>
+          <span className="day-title day-title-weekday">{format(selectedDate, 'EEEE')}</span>
+        </h1>
       </CalendarViewNav>
 
       <div className="day-view-header" />

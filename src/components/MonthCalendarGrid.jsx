@@ -1,10 +1,10 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { format } from 'date-fns';
 import { formatDateKey, getItemColor, getItemTitle, getMonthCells, isCalendarHighlighted, isSameDate, sameCalendarItemId } from '../utils/calendarItems';
 import './OverviewViews.css';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const CLICK_DELAY_MS = 250;
+const CLICK_DELAY_MS = 300;
 
 export default function MonthCalendarGrid({
   monthDate,
@@ -21,30 +21,42 @@ export default function MonthCalendarGrid({
   highlightedItem = null,
   onHighlightItem,
 }) {
-  const clickTimerRef = useRef(null);
+  const pendingRef = useRef(null);
   const cells = getMonthCells(monthDate);
   const isCompact = variant === 'compact';
 
   const clearClickTimer = () => {
-    if (clickTimerRef.current) {
-      clearTimeout(clickTimerRef.current);
-      clickTimerRef.current = null;
+    if (pendingRef.current) {
+      clearTimeout(pendingRef.current.timer);
+      pendingRef.current = null;
     }
   };
+
+  useEffect(() => clearClickTimer, []);
 
   const handleDayClick = (date) => {
     if (!onDayDoubleClick) {
       onDayClick?.(date);
       return;
     }
-    clearClickTimer();
-    clickTimerRef.current = setTimeout(() => {
-      clickTimerRef.current = null;
+    const key = formatDateKey(date);
+    const pending = pendingRef.current;
+    if (pending && pending.key === key) {
+      clearTimeout(pending.timer);
+      pendingRef.current = null;
+      onDayDoubleClick(date);
+      return;
+    }
+    if (pending) clearTimeout(pending.timer);
+    const timer = setTimeout(() => {
+      pendingRef.current = null;
       onDayClick?.(date);
     }, CLICK_DELAY_MS);
+    pendingRef.current = { timer, key };
   };
 
   const handleDayDoubleClick = (date) => {
+    if (!pendingRef.current) return;
     clearClickTimer();
     onDayDoubleClick?.(date);
   };
@@ -89,6 +101,9 @@ export default function MonthCalendarGrid({
             <div
               key={key}
               data-date={key}
+              role="button"
+              tabIndex={0}
+              aria-label={format(date, 'MMMM d, yyyy')}
               className={[
                 'mcg-day',
                 inMonth ? 'in-month' : 'out-month',
@@ -98,6 +113,12 @@ export default function MonthCalendarGrid({
                 items.length > 0 ? 'has-items' : '',
               ].filter(Boolean).join(' ')}
               onClick={() => handleDayClick(date)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                handleDayClick(date);
+              }}
               onDoubleClick={(e) => {
                 e.preventDefault();
                 handleDayDoubleClick(date);
