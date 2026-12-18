@@ -913,6 +913,7 @@ export default function DayTimeline({
                       <button
                         type="button"
                         className="day-block-action task-edit-btn"
+                        aria-label="Edit"
                         title="Edit"
                         onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
                         onClick={(e) => {
@@ -929,6 +930,7 @@ export default function DayTimeline({
                     <button
                       type="button"
                       className={`day-block-action task-complete-btn${completed ? ' selected' : ''}`}
+                      aria-label="Mark complete"
                       title="Complete"
                       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
                       onClick={(e) => {
@@ -944,6 +946,7 @@ export default function DayTimeline({
                     <button
                       type="button"
                       className="day-block-action task-delete-btn"
+                      aria-label="Delete"
                       title="Delete"
                       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
                       onClick={(e) => {

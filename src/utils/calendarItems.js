@@ -182,29 +182,39 @@ export function snapMinutes(minutes, step = 15) {
 export function getItemDurationMinutes(item) {
   if (item?.type === 'event' && item.startTime && item.endTime) {
     const start = parseHm(item.startTime);
-    let end = parseHm(item.endTime);
+    const end = parseHm(item.endTime);
     if (start == null || end == null) return 30;
-    if (end <= start) end += 24 * 60;
-    return Math.max(15, end - start);
+    let extra = 0;
+    if (item.endDeadline && item.deadline) {
+      const startDate = parseDateKey(item.deadline);
+      const endDate = parseDateKey(item.endDeadline);
+      if (startDate && endDate) {
+        extra = Math.max(0, Math.round((endDate - startDate) / (24 * 60 * 60 * 1000))) * 24 * 60;
+      }
+    } else if (end <= start) {
+      extra = 24 * 60;
+    }
+    return Math.max(15, extra + end - start);
   }
   return item?.duration || 30;
 }
 
 export function timeUpdatesForDrop(dayStart, startMinutes, duration) {
   const clampedStart = Math.max(0, Math.min(24 * 60 - 15, startMinutes));
-  const endMinutes = clampedStart + duration;
+  const safeDuration = Math.max(15, Number(duration) || 30);
+  const endTotal = clampedStart + safeDuration;
+  const extraDays = Math.floor(endTotal / (24 * 60));
+  const endClock = endTotal % (24 * 60);
   const updates = {
     deadline: formatDateKey(dayStart),
     startTime: formatMinutes(clampedStart),
+    endTime: formatMinutes(endClock),
+    endDeadline: null,
   };
-  if (endMinutes >= 24 * 60) {
-    updates.endTime = formatMinutes(endMinutes - 24 * 60);
+  if (extraDays > 0) {
     const next = new Date(dayStart);
-    next.setDate(next.getDate() + 1);
+    next.setDate(next.getDate() + extraDays);
     updates.endDeadline = formatDateKey(next);
-  } else {
-    updates.endTime = formatMinutes(endMinutes);
-    updates.endDeadline = null;
   }
   return updates;
 }

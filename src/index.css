@@ -1085,7 +1085,40 @@ html.layout-compact .calendar-time-block.is-selected {
   opacity: 1 !important;
 }
 
-.task-list-item:hover .task-actions-dropdown-trigger {
+.task-list-item:hover .task-actions-dropdown-trigger,
+.task-list-item:focus-within .task-edit-btn,
+.task-list-item:focus-within .task-complete-btn,
+.task-list-item:focus-within .task-delete-btn,
+.task-list-item:focus-within .task-actions-dropdown-trigger,
+.taskCard:focus-within .task-actions-dropdown-trigger,
+.eventCard:focus-within .task-actions-dropdown-trigger,
+.calendar-time-block:focus-within .task-actions-dropdown-trigger,
+.day-time-block:focus-within .task-actions-dropdown-trigger,
+.task-actions-dropdown-trigger:focus-visible {
+  opacity: 1 !important;
+}
+
+button.task-actions-dropdown-trigger,
+button.task-edit-btn,
+button.task-complete-btn,
+button.task-delete-btn,
+button.day-block-action {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.calendar-time-block:focus-within .task-edit-btn,
+.calendar-time-block:focus-within .task-complete-btn,
+.calendar-time-block:focus-within .task-delete-btn,
+.day-time-block:focus-within .task-edit-btn,
+.day-time-block:focus-within .task-complete-btn,
+.day-time-block:focus-within .task-delete-btn,
+.task-edit-btn:focus-visible,
+.task-complete-btn:focus-visible,
+.task-delete-btn:focus-visible {
   opacity: 1 !important;
 }
 

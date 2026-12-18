@@ -50,8 +50,18 @@ export default function DayDetailPanel({
       onClose?.();
     }
 
+    function handleKey(event) {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose?.();
+    }
+
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [onClose]);
 
   if (!date) return null;

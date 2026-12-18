@@ -21,12 +21,16 @@ export default function YearView({
   const bodyRef = useRef(null);
   const scrolledLocateRef = useRef(0);
 
-  const months = useMemo(() => {
-    const all = Array.from({ length: 12 }, (_, i) => new Date(year, i, 1));
-    if (!panelDate || panelDate.getFullYear() !== year) return all;
-    const start = Math.floor(panelDate.getMonth() / 4) * 4;
-    return all.slice(start, start + 4);
-  }, [year, panelDate]);
+  const months = useMemo(
+    () => Array.from({ length: 12 }, (_, i) => new Date(year, i, 1)),
+    [year],
+  );
+
+  useEffect(() => {
+    if (!panelDate || panelDate.getFullYear() !== year || !bodyRef.current) return;
+    const month = bodyRef.current.querySelector(`[data-month="${panelDate.getMonth()}"]`);
+    month?.scrollIntoView({ block: 'nearest' });
+  }, [panelDate, year]);
 
   useEffect(() => {
     const locateKey = `${locateToken}:${year}`;
@@ -65,10 +69,10 @@ export default function YearView({
         nextLabel="Next year"
       />
       <div className="year-view-body" ref={bodyRef}>
-        <div className={`year-month-grid${months.length === 4 ? ' year-month-grid--focus' : ''}`}>
+        <div className="year-month-grid">
           {months.map((monthDate) => (
+            <div key={monthDate.getMonth()} data-month={monthDate.getMonth()}>
             <MonthCalendarGrid
-              key={monthDate.getMonth()}
               monthDate={monthDate}
               itemsByDate={itemsByDate}
               variant="compact"
@@ -80,6 +84,7 @@ export default function YearView({
               onMonthTitleClick={onMonthTitleClick}
               highlightedItem={highlightedItem}
             />
+            </div>
           ))}
         </div>
       </div>

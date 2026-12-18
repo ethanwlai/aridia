@@ -373,40 +373,9 @@ const CalendarHeader = ({
       // Calculate buttons first (they're centered, so they'll naturally fit or hide)
       // Buttons are centered at gridCenterX
       // Priority: Always keep the selected button visible
-      const buttonKeys = ['day', 'week', 'month', 'year'];
-      const selectedButtonIndex = buttonKeys.indexOf(viewMode);
-      const hysteresisBuffer = 10;
-
       const groupWidthFor = (numButtons) => (
         numButtons * buttonWidth + Math.max(0, (numButtons - 1) * buttonGap)
       );
-      const findBestFit = (minLeft, maxRight, protectLeft = false) => {
-        let fit = null;
-        for (let numButtons = 4; numButtons >= 1; numButtons--) {
-          for (let startIndex = 0; startIndex <= 4 - numButtons; startIndex++) {
-            const endIndex = startIndex + numButtons - 1;
-            if (selectedButtonIndex < startIndex || selectedButtonIndex > endIndex) continue;
-            const buttonAreaWidth = groupWidthFor(numButtons);
-            const buttonGroupLeftEdge = gridCenterX - buttonAreaWidth / 2;
-            const buttonGroupRightEdge = buttonGroupLeftEdge + buttonAreaWidth;
-            let maxAllowed = maxRight;
-            let minAllowed = minLeft;
-            if (numButtons > lastVisibleButtonsRef.current) {
-              maxAllowed -= hysteresisBuffer;
-              minAllowed += hysteresisBuffer;
-            } else if (numButtons < lastVisibleButtonsRef.current) {
-              maxAllowed += hysteresisBuffer;
-              if (!protectLeft) minAllowed -= hysteresisBuffer;
-            }
-            if (buttonGroupLeftEdge >= minAllowed && buttonGroupRightEdge <= maxAllowed) {
-              fit = { numButtons, startIndex, endIndex };
-              break;
-            }
-          }
-          if (fit) break;
-        }
-        return fit || { numButtons: 1, startIndex: selectedButtonIndex, endIndex: selectedButtonIndex };
-      };
 
       const metricsFor = (fit) => {
         const width = groupWidthFor(fit.numButtons);
@@ -423,25 +392,15 @@ const CalendarHeader = ({
         };
       };
 
-      const layoutHeader = (minLeft, protectLeft) => {
-        const activeOnly = { numButtons: 1, startIndex: selectedButtonIndex, endIndex: selectedButtonIndex };
-        let result = metricsFor(
-          dashboardFullyOpen
-            ? activeOnly
-            : findBestFit(minLeft, searchBarRightPosition - SEARCH_BAR_GAP, protectLeft)
-        );
+      const layoutHeader = () => {
+        const allViews = { numButtons: 4, startIndex: 0, endIndex: 3 };
+        let result = metricsFor(allViews);
         const maxSearchBarLeftPosition = searchBarRightPosition - maxSearchBarWidth;
         const minSearchBarLeftPosition = result.rightmost + SEARCH_BAR_GAP;
         let searchBarLeftPosition = Math.max(maxSearchBarLeftPosition, minSearchBarLeftPosition);
         let finalSearchBarWidth = Math.max(0, searchBarRightPosition - searchBarLeftPosition);
         if (finalSearchBarWidth < 100) {
           finalSearchBarWidth = 0;
-          if (!dashboardFullyOpen) {
-            const expanded = metricsFor(findBestFit(minLeft, searchBarRightPosition, protectLeft));
-            if (expanded.numButtons > result.numButtons || expanded.startIndex !== result.startIndex) {
-              result = expanded;
-            }
-          }
         }
         return { ...result, finalSearchBarWidth };
       };
@@ -533,18 +492,17 @@ const CalendarHeader = ({
       };
 
       const clashWithLogo = logoRightPx + chipGap + TASKS_CHIP_NUDGE + chipWidth + LOGO_BUTTON_GAP;
-      const withLogo = layoutHeader(clashWithLogo, true);
+      const withLogo = layoutHeader();
       const hideLogo = logoVisibleRef.current
         ? withLogo.left < clashWithLogo
-        : withLogo.left < clashWithLogo + hysteresisBuffer;
+        : withLogo.left < clashWithLogo + 10;
       if (hideLogo) {
         if (logoVisibleRef.current) {
           logoVisibleRef.current = false;
           setLogoVisible(false);
         }
         const chipLeft = HIDDEN_LOGO_LEFT_INSET + TASKS_CHIP_NUDGE;
-        const clashWithChip = chipLeft + chipWidth + LOGO_BUTTON_GAP;
-        fitChip(layoutHeader(clashWithChip, true), chipLeft);
+        fitChip(layoutHeader(), chipLeft);
       } else {
         if (!logoVisibleRef.current) {
           logoVisibleRef.current = true;
@@ -596,12 +554,12 @@ const CalendarHeader = ({
     
     // Initial observation
     observeCalendarContent();
-    
-    // Also check periodically to catch calendar content that appears later
-    const contentCheckInterval = setInterval(() => {
-      observeCalendarContent();
-      checkSpace();
-    }, 100);
+
+    const contentParent = headerRef.current?.parentElement;
+    const contentObserver = contentParent
+      ? new MutationObserver(() => observeCalendarContent())
+      : null;
+    contentObserver?.observe(contentParent, { childList: true });
     
     // Initial width setup
     const initialCheck = setTimeout(checkSpace, 0);
@@ -615,7 +573,7 @@ const CalendarHeader = ({
       if (contentResizeObserver) {
         contentResizeObserver.disconnect();
       }
-      clearInterval(contentCheckInterval);
+      contentObserver?.disconnect();
     };
   }, [viewMode, sidebarWidth, dashboardFullyOpen, compactChrome]);
 
@@ -763,6 +721,7 @@ const CalendarHeader = ({
                   className="calendar-search"
                   type="text"
                   placeholder="Search tasks..."
+                aria-label="Search tasks"
                   value={searchQuery}
                   onChange={handleInputChange}
                   onFocus={handleInputFocus}
@@ -828,6 +787,7 @@ const CalendarHeader = ({
               className="calendar-search"
               type="text"
               placeholder="Search tasks..."
+                aria-label="Search tasks"
               value={searchQuery}
               onChange={handleInputChange}
               onFocus={handleInputFocus}
@@ -931,7 +891,8 @@ const CalendarHeader = ({
           ref={searchInputRef}
           className="calendar-search" 
           type="text" 
-          placeholder="Search tasks..." 
+          placeholder="Search tasks..."
+                aria-label="Search tasks" 
           value={searchQuery}
           onChange={handleInputChange}
           onFocus={handleInputFocus}

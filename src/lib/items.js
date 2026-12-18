@@ -1,8 +1,11 @@
 import { supabase } from './supabase';
-import { buildTestItems } from '../data/testItems';
 
 export const TASKS_STORAGE_KEY = 'aridia-tasks';
 export const PENDING_AUTH_KEY = 'aridia-pending-auth';
+export const CONFLICT_CHOICE_KEY = 'aridia-conflict-choice';
+
+/** Ids from the old in-memory demo. Never treat them as a person's calendar. */
+const DEMO_ID_PREFIX = '11111111-1111-4111-8111-';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -25,33 +28,61 @@ function toIntOrNull(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function loadLocalTasks() {
-  const seed = buildTestItems();
-  try {
-    const saved = localStorage.getItem(TASKS_STORAGE_KEY);
-    if (!saved) return seed;
-    const parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed)) return seed;
-    return parsed;
-  } catch {
-    return seed;
+function withoutDemoItems(items) {
+  if (!Array.isArray(items)) return [];
+  const real = items.filter((item) => !(typeof item?.id === 'string' && item.id.startsWith(DEMO_ID_PREFIX)));
+  if (real.length !== items.length) {
+    try {
+      if (real.length === 0) localStorage.removeItem(TASKS_STORAGE_KEY);
+      else localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(real));
+    } catch {
+      // ignore quota / private mode
+    }
   }
+  return real;
 }
 
-/** Items actually written to this device. Does not include the unsaved demo seed. */
+export function loadLocalTasks() {
+  return loadSavedLocalTasks();
+}
+
+/** Items actually written to this device. Demo seed rows are discarded. */
 export function loadSavedLocalTasks() {
   try {
     const saved = localStorage.getItem(TASKS_STORAGE_KEY);
     if (!saved) return [];
     const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : [];
+    return withoutDemoItems(parsed);
   } catch {
     return [];
   }
 }
 
 export function saveLocalTasks(tasks) {
-  localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+  try {
+    localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+export function rememberConflictChoice(userId, choice) {
+  try {
+    localStorage.setItem(CONFLICT_CHOICE_KEY, JSON.stringify({ userId, choice }));
+  } catch {
+    // ignore quota / private mode
+  }
+}
+
+export function readConflictChoice(userId) {
+  try {
+    const raw = localStorage.getItem(CONFLICT_CHOICE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.userId === userId ? parsed.choice : null;
+  } catch {
+    return null;
+  }
 }
 
 export function clearLocalTasks() {
@@ -144,6 +175,7 @@ export async function insertCloudItem(item, userId) {
   return fromRow(data);
 }
 
+// Signed-in edits from two tabs use last write wins. There is no version check.
 export async function updateCloudItem(item, userId) {
   if (!supabase) return item;
   if (!isUuid(item.id)) {
@@ -182,8 +214,13 @@ export async function uploadLocalItems(items, userId) {
 
 export async function replaceCloudWithLocal(items, userId) {
   if (!supabase) return items;
-  const { error: deleteError } = await supabase.from('items').delete().eq('user_id', userId);
-  if (deleteError) throw deleteError;
-  if (!items.length) return [];
-  return uploadLocalItems(items, userId);
+  const uploaded = items.length ? await uploadLocalItems(items, userId) : [];
+  const keep = new Set(uploaded.map((item) => item.id));
+  const existing = await fetchCloudItems(userId);
+  const staleIds = existing.map((item) => item.id).filter((id) => id && !keep.has(id));
+  if (staleIds.length) {
+    const { error } = await supabase.from('items').delete().eq('user_id', userId).in('id', staleIds);
+    if (error) throw error;
+  }
+  return uploaded;
 }

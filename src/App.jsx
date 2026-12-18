@@ -19,18 +19,18 @@ import { CalendarZoomProvider } from './hooks/useCalendarPinchZoom';
 import useDrawerEdgeSwipe from './hooks/useDrawerEdgeSwipe';
 import { useAuth } from './context/AuthContext';
 import { sortEventsByDeadline, sortTasks } from './utils/taskSorter';
-import { isItemScheduled, isSameDate, sameCalendarItemId, sameMonthDayInYear, startOfDay } from './utils/calendarItems';
+import { isItemScheduled, isSameDate, sameCalendarItemId, startOfDay } from './utils/calendarItems';
 import {
-  PENDING_AUTH_KEY,
   clearLocalTasks,
   clearPendingAuth,
   deleteCloudItem,
   fetchCloudItems,
   insertCloudItem,
   isUuid,
-  loadLocalTasks,
   loadSavedLocalTasks,
   newItemId,
+  readConflictChoice,
+  rememberConflictChoice,
   replaceCloudWithLocal,
   saveLocalTasks,
   updateCloudItem,
@@ -50,6 +50,68 @@ const formatDate = (date) => {
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 };
+
+const AUTO_SCHEDULE_EXTRA_DAYS = 60;
+
+function parseHm(value) {
+  if (typeof value !== 'string' || !value.includes(':')) return null;
+  const [h, m] = value.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+function deadlineKeyOf(task) {
+  if (typeof task?.deadline === 'string' && task.deadline.includes('-')) return task.deadline;
+  if (task?.deadline instanceof Date && !Number.isNaN(task.deadline.getTime())) return formatDate(task.deadline);
+  return '';
+}
+
+function dateFromKey(key) {
+  const [year, month, day] = key.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function endFromDuration(deadlineStr, startTime, durationMinutes) {
+  const startDate = dateFromKey(deadlineStr);
+  const startMinutes = parseHm(startTime) ?? 0;
+  const endTotal = startMinutes + Math.max(1, durationMinutes);
+  const extraDays = Math.floor(endTotal / (24 * 60));
+  const endClock = endTotal % (24 * 60);
+  const endDate = new Date(startDate);
+  endDate.setDate(endDate.getDate() + extraDays);
+  return {
+    endTime: formatTime(endClock),
+    endDeadline: extraDays > 0 ? formatDate(endDate) : null,
+  };
+}
+
+function intervalsOnDate(items, dateStr, ignoreId) {
+  const day = dateFromKey(dateStr).getTime();
+  const slots = [];
+  items.forEach((item) => {
+    if (!item?.startTime || !item?.endTime || item.id === ignoreId) return;
+    const startKey = deadlineKeyOf(item);
+    if (!startKey) return;
+    const startDay = dateFromKey(startKey).getTime();
+    const endKey = typeof item.endDeadline === 'string' && item.endDeadline ? item.endDeadline : null;
+    let endDay = endKey ? dateFromKey(endKey).getTime() : startDay;
+    const startMinutes = parseHm(item.startTime);
+    const endMinutes = parseHm(item.endTime);
+    if (startMinutes == null || endMinutes == null) return;
+    if (!endKey && endMinutes <= startMinutes) endDay = startDay + 24 * 60 * 60 * 1000;
+    if (day < startDay || day > endDay) return;
+    if (day === startDay && day === endDay && endMinutes > startMinutes) {
+      slots.push({ start: startMinutes, end: endMinutes });
+    } else if (day === startDay) {
+      slots.push({ start: startMinutes, end: 24 * 60 });
+    } else if (day === endDay) {
+      if (endMinutes > 0) slots.push({ start: 0, end: endMinutes });
+    } else {
+      slots.push({ start: 0, end: 24 * 60 });
+    }
+  });
+  return slots;
+}
 
 const ITEM_ACTION_SELECTOR = [
   '.task-complete-btn',
@@ -108,12 +170,18 @@ const App = () => {
   userIdRef.current = userId;
 
   const [tasks, setTasks] = useState([]);
+  const tasksRef = useRef([]);
+  tasksRef.current = tasks;
   const [hydratedUserId, setHydratedUserId] = useState(undefined);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadFailedRef = useRef(false);
+  loadFailedRef.current = loadFailed;
+  const [hydrateAttempt, setHydrateAttempt] = useState(0);
   const [syncError, setSyncError] = useState('');
   const [conflict, setConflict] = useState(null);
   const [conflictBusy, setConflictBusy] = useState(false);
   const tasksReady = !authLoading && hydratedUserId === userId;
-  const { isCompact, isDrawerChrome } = useLayoutMode();
+  const { isCompact, isDrawerChrome, isCoarse } = useLayoutMode();
   const [motivation, setMotivation] = useState(3);
   const [viewMode, setViewMode] = useState(() => (getLayoutMode() === 'compact' ? 'day' : 'week'));
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -121,7 +189,8 @@ const App = () => {
   const [drawerShown, setDrawerShown] = useState(false);
   const [drawerDragging, setDrawerDragging] = useState(false);
   const drawerOverlayRef = useRef(null);
-  const [pinTodayToken, setPinTodayToken] = useState(0);
+  const drawerPanelRef = useRef(null);
+  const [pinTodayToken] = useState(0);
   const [freezeAgendaToken, setFreezeAgendaToken] = useState(0);
   const [selectedDashboardButton, setSelectedDashboardButton] = useState(null);
   const [drawerSection, setDrawerSection] = useState('agenda');
@@ -144,7 +213,7 @@ const App = () => {
   // Trigger to clear activeBlockKey in CalendarGrid when Quick Move is used
   const [clearActiveBlockTrigger, setClearActiveBlockTrigger] = useState(0);
   const [isQuickMoving, setIsQuickMoving] = useState(false);
-  const [focusNowToken, setFocusNowToken] = useState(0);
+  const [focusNowToken] = useState(0);
 
   // Search state
   const [searchResults, setSearchResults] = useState(null);
@@ -172,15 +241,15 @@ const App = () => {
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
       setSyncError('');
+      setLoadFailed(false);
       try {
         if (!userId) {
           setConflict(null);
-          setTasks(loadLocalTasks());
+          setTasks(loadSavedLocalTasks());
           setHydratedUserId(null);
           return;
         }
 
-        const pending = sessionStorage.getItem(PENDING_AUTH_KEY);
         const cloud = await fetchCloudItems(userId);
         if (cancelled) return;
         const local = loadSavedLocalTasks();
@@ -195,22 +264,31 @@ const App = () => {
           return;
         }
 
-        if (!pending || local.length === 0) {
+        if (local.length > 0 && cloud.length > 0 && readConflictChoice(userId) !== 'cloud') {
           setTasks(cloud);
+          setConflict({ localItems: local, cloudItems: cloud });
           clearPendingAuth();
           setHydratedUserId(userId);
           return;
         }
 
+        if (local.length > 0 && readConflictChoice(userId) === 'cloud') {
+          clearLocalTasks();
+        }
         setTasks(cloud);
-        setConflict({ localItems: local, cloudItems: cloud });
         clearPendingAuth();
         setHydratedUserId(userId);
       } catch (err) {
         if (cancelled) return;
         reportSyncError(err);
-        setTasks(userId ? [] : loadLocalTasks());
-        setHydratedUserId(userId);
+        if (userId) {
+          setTasks([]);
+          setLoadFailed(true);
+          setHydratedUserId(undefined);
+        } else {
+          setTasks(loadSavedLocalTasks());
+          setHydratedUserId(null);
+        }
       }
     }, 0);
 
@@ -218,14 +296,21 @@ const App = () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [userId, authLoading, reportSyncError]);
+  }, [userId, authLoading, reportSyncError, hydrateAttempt]);
 
   useEffect(() => {
     if (!tasksReady || userId) return;
     saveLocalTasks(tasks);
   }, [tasks, tasksReady, userId]);
 
+  const writesBlocked = () => {
+    if (!userIdRef.current || !loadFailedRef.current) return false;
+    reportSyncError(new Error('Calendar is not loaded yet.'));
+    return true;
+  };
+
   const addTask = (task) => {
+    if (writesBlocked()) return;
     const safeTask = {
       ...task,
       id: isUuid(task.id) ? task.id : newItemId(),
@@ -239,53 +324,65 @@ const App = () => {
     };
     setTasks((prev) => [...prev, safeTask]);
     if (userIdRef.current) {
-      insertCloudItem(safeTask, userIdRef.current).catch(reportSyncError);
+      insertCloudItem(safeTask, userIdRef.current).catch((err) => {
+        reportSyncError(err);
+        setTasks((prev) => prev.filter((item) => item.id !== safeTask.id));
+      });
     }
   };
 
   const deleteTask = (taskId) => {
-    setTasks((prev) => prev.filter(task => task.id !== taskId));
+    if (writesBlocked()) return;
+    let removed = null;
+    setTasks((prev) => {
+      removed = prev.find((task) => task.id === taskId) || null;
+      return prev.filter((task) => task.id !== taskId);
+    });
     if (userIdRef.current) {
-      deleteCloudItem(taskId, userIdRef.current).catch(reportSyncError);
+      deleteCloudItem(taskId, userIdRef.current).catch((err) => {
+        reportSyncError(err);
+        if (removed) {
+          setTasks((prev) => (prev.some((task) => task.id === taskId) ? prev : [...prev, removed]));
+        }
+      });
     }
   };
 
   const updateTaskStatus = (taskId, status) => {
-    const current = tasks.find(task => task.id === taskId);
-    setTasks((prev) => prev.map(task =>
-      task.id === taskId ? { ...task, status } : task
-    ));
-    if (userIdRef.current && current) {
-      updateCloudItem({ ...current, status }, userIdRef.current).catch(reportSyncError);
-    }
+    updateTask(taskId, { status });
   };
 
-  const updateTask = (taskId, updates) => {
-    const current = tasks.find(task => task.id === taskId);
-    const merged = current
-      ? (updates.startTime && updates.endTime
-        ? { ...current, ...updates, time: `${updates.startTime} – ${updates.endTime}` }
-        : { ...current, ...updates })
-      : null;
-    setTasks((prev) => prev.map(task => {
-      if (task.id === taskId) {
-        if (updates.startTime && updates.endTime) {
-          return {
-            ...task,
-            ...updates,
-            time: `${updates.startTime} – ${updates.endTime}`
-          };
-        }
-        return { ...task, ...updates };
-      }
-      return task;
-    }));
-    if (userIdRef.current && merged) {
-      updateCloudItem(merged, userIdRef.current).catch(reportSyncError);
+  const updateTask = useCallback((taskId, updates) => {
+    if (userIdRef.current && loadFailedRef.current) {
+      reportSyncError(new Error('Calendar is not loaded yet.'));
+      return;
     }
-  };
+    let previous = null;
+    let merged = null;
+    setTasks((prev) => {
+      const current = prev.find((task) => task.id === taskId);
+      if (!current) return prev;
+      previous = current;
+      merged = updates.startTime && updates.endTime
+        ? { ...current, ...updates, time: `${updates.startTime} – ${updates.endTime}` }
+        : { ...current, ...updates };
+      return prev.map((task) => (task.id === taskId ? merged : task));
+    });
+    if (userIdRef.current && merged) {
+      const snapshot = merged;
+      const prior = previous;
+      updateCloudItem(snapshot, userIdRef.current).catch((err) => {
+        reportSyncError(err);
+        setTasks((prev) => prev.map((task) => (
+          task.id === taskId && task === snapshot ? prior : task
+        )));
+      });
+    }
+  }, [reportSyncError]);
 
   const handleKeepCloud = () => {
+    clearLocalTasks();
+    if (userId) rememberConflictChoice(userId, 'cloud');
     setConflict(null);
   };
 
@@ -323,183 +420,113 @@ const App = () => {
     editCardKeyRef.current += 1;
   }, []);
 
-  // Auto-schedule: Find available time slot for task (tasks only)
-  // Starts from current time using same logic as CalendarGrid's current time indicator
-  const handleAutoSchedule = useCallback((task) => {
+  const handleAutoSchedule = useCallback((incoming) => {
+    const task = tasksRef.current.find((item) => item.id === incoming?.id) || incoming;
     if (!task || task.type !== 'task') return;
 
-    // Get current time using same logic as CalendarGrid
     const now = new Date();
     const currentMinutes = now.getHours() * 60 + now.getMinutes();
-    
-    // Get today's date string (YYYY-MM-DD) using local timezone (same as CalendarGrid)
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayStr = formatDate(today);
-    
-    // Use deadline date or today if no deadline
-    const deadlineDateStr = task.deadline || todayStr;
-    const [deadlineYear, deadlineMonth, deadlineDay] = deadlineDateStr.split('-').map(Number);
-    const deadlineDate = new Date(deadlineYear, deadlineMonth - 1, deadlineDay);
+    const deadlineDateStr = deadlineKeyOf(task) || todayStr;
+    const deadlineDate = dateFromKey(deadlineDateStr);
     deadlineDate.setHours(0, 0, 0, 0);
-    
-    // Get task duration
-    const duration = task.duration || 30; // minutes
-    
-    // Helper function to check a specific date for available slots
-    const findSlotOnDate = (dateStr, startFromMinutes) => {
-      // Build array of occupied time slots on this date (exclude current task)
-      const occupiedSlots = [];
-      tasks.forEach(t => {
-        if (t.deadline === dateStr && t.startTime && t.endTime && t.id !== task.id) {
-          const [startHour, startMinute] = t.startTime.split(':').map(Number);
-          const [endHour, endMinute] = t.endTime.split(':').map(Number);
-          const startMinutes = startHour * 60 + startMinute;
-          let endMinutes = endHour * 60 + endMinute;
-          
-          // Handle cross-day events
-          const checkDate = new Date(dateStr + 'T00:00:00');
-          if (t.endDeadline) {
-            const [endYear, endMonth, endDay] = t.endDeadline.split('-').map(Number);
-            const endDate = new Date(endYear, endMonth - 1, endDay);
-            if (endDate.getTime() > checkDate.getTime()) {
-              endMinutes = 24 * 60; // End of day
-            }
-          } else if (endMinutes < startMinutes) {
-            endMinutes = 24 * 60; // Cross-day, end of day
-          }
-          
-          occupiedSlots.push({ start: startMinutes, end: endMinutes });
-        }
-      });
-      
-      // Sort by start time
-      occupiedSlots.sort((a, b) => a.start - b.start);
-      
-      // Find available slot starting from startFromMinutes
-      // Check every 15 minutes, but start from exact startFromMinutes (not rounded)
-      let candidateStart = startFromMinutes;
-      
-      // Round down to nearest 15-minute mark for the loop, but check exact time first
-      const roundedStart = Math.floor(startFromMinutes / 15) * 15;
-      
-      // First check the exact current time if it's not on a 15-minute boundary
-      if (startFromMinutes !== roundedStart) {
-        const candidateEnd = candidateStart + duration;
-        
-        // Skip if would cross midnight
-        if (candidateEnd > 24 * 60) {
-          return null; // Would cross midnight, skip to next day
-        }
-        
-        // Check if this slot overlaps any occupied slot
-        const overlaps = occupiedSlots.some(slot => 
-          (candidateStart < slot.end && candidateEnd > slot.start)
+    const duration = Math.max(1, Number(task.duration) || 30);
+    const items = tasksRef.current;
+
+    const spanFree = (date, startMinutes) => {
+      let remaining = duration;
+      const cursorDate = new Date(date);
+      let cursor = startMinutes;
+      let guard = 0;
+      while (remaining > 0 && guard < 400) {
+        guard += 1;
+        const dateStr = formatDate(cursorDate);
+        const take = Math.min(remaining, 24 * 60 - cursor);
+        const end = cursor + take;
+        const overlaps = intervalsOnDate(items, dateStr, task.id).some(
+          (slot) => cursor < slot.end && end > slot.start
         );
-        
-        if (!overlaps) {
-          return { startTime: formatTime(candidateStart), endTime: formatTime(candidateEnd), dateStr };
-        }
+        if (overlaps) return false;
+        remaining -= take;
+        cursor = 0;
+        cursorDate.setDate(cursorDate.getDate() + 1);
       }
-      
-      // Then check every 15 minutes from rounded start
-      for (let minutes = roundedStart; minutes < 24 * 60; minutes += 15) {
-        // Skip if before startFromMinutes (already checked exact time above)
-        if (minutes < startFromMinutes) continue;
-        
-        candidateStart = minutes;
-        const candidateEnd = candidateStart + duration;
-        
-        // Skip if would cross midnight
-        if (candidateEnd > 24 * 60) {
-          return null; // Would cross midnight, skip to next day
-        }
-        
-        // Check if this slot overlaps any occupied slot
-        const overlaps = occupiedSlots.some(slot => 
-          (candidateStart < slot.end && candidateEnd > slot.start)
-        );
-        
-        if (!overlaps) {
-          return { startTime: formatTime(candidateStart), endTime: formatTime(candidateEnd), dateStr };
-        }
-      }
-      
-      return null; // No slot found on this date
+      return remaining <= 0;
     };
-    
-    // Always start checking from TODAY at current time, then move forward to deadline
-    // This ensures we always check from "right now" regardless of when deadline is
+
+    const findSlotOnDate = (date, startFromMinutes) => {
+      const tryAt = (minutes) => {
+        if (minutes >= 24 * 60 || !spanFree(date, minutes)) return null;
+        const placed = endFromDuration(formatDate(date), formatTime(minutes), duration);
+        return {
+          startTime: formatTime(minutes),
+          endTime: placed.endTime,
+          endDeadline: placed.endDeadline,
+          dateStr: formatDate(date),
+        };
+      };
+      const roundedStart = Math.floor(startFromMinutes / 15) * 15;
+      if (startFromMinutes !== roundedStart) {
+        const exact = tryAt(startFromMinutes);
+        if (exact) return exact;
+      }
+      for (let minutes = roundedStart; minutes < 24 * 60; minutes += 15) {
+        if (minutes < startFromMinutes) continue;
+        const slot = tryAt(minutes);
+        if (slot) return slot;
+      }
+      return null;
+    };
+
+    const applySlot = (slot) => {
+      updateTask(task.id, {
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        deadline: slot.dateStr,
+        endDeadline: slot.endDeadline,
+      });
+    };
+
     let currentCheckDate = new Date(today);
-    let nearestSlotAfterDeadline = null;
-    
-    // First, check up to and including the deadline
     while (currentCheckDate.getTime() <= deadlineDate.getTime()) {
-      // Format date string using local timezone (same approach as TaskForm)
       const dateStr = formatDate(currentCheckDate);
-      
-      // Determine start time: if checking today, start from current time; otherwise start from beginning of day
-      const startFromMinutes = (dateStr === todayStr) ? currentMinutes : 0;
-      
-      const result = findSlotOnDate(dateStr, startFromMinutes);
-      
+      const result = findSlotOnDate(currentCheckDate, dateStr === todayStr ? currentMinutes : 0);
       if (result) {
-        // Found available slot within deadline - schedule immediately
-        updateTask(task.id, { 
-          startTime: result.startTime, 
-          endTime: result.endTime,
-          deadline: result.dateStr
-        });
+        applySlot(result);
         return;
       }
-      
-      // Move to next day
       currentCheckDate.setDate(currentCheckDate.getDate() + 1);
     }
-    
-    // No slot found within deadline - continue searching beyond deadline
-    // Find the nearest available slot after the deadline
-    while (true) {
+
+    const searchEnd = new Date(deadlineDate);
+    searchEnd.setDate(searchEnd.getDate() + AUTO_SCHEDULE_EXTRA_DAYS);
+    let nearestSlotAfterDeadline = null;
+    while (currentCheckDate.getTime() <= searchEnd.getTime()) {
       const dateStr = formatDate(currentCheckDate);
-      
-      // Determine start time: if checking today, start from current time; otherwise start from beginning of day
-      const startFromMinutes = (dateStr === todayStr) ? currentMinutes : 0;
-      
-      const result = findSlotOnDate(dateStr, startFromMinutes);
-      
+      const result = findSlotOnDate(currentCheckDate, dateStr === todayStr ? currentMinutes : 0);
       if (result) {
         nearestSlotAfterDeadline = result;
-        break; // Found nearest slot
+        break;
       }
-      
-      // Move to next day (no limit - search indefinitely)
       currentCheckDate.setDate(currentCheckDate.getDate() + 1);
     }
-    
-    // Format the date for display
-    const [slotYear, slotMonth, slotDay] = nearestSlotAfterDeadline.dateStr.split('-').map(Number);
-    const slotDate = new Date(slotYear, slotMonth - 1, slotDay);
+
+    if (!nearestSlotAfterDeadline) {
+      window.alert(`No open time in the ${AUTO_SCHEDULE_EXTRA_DAYS} days after the deadline.`);
+      return;
+    }
+
+    const slotDate = dateFromKey(nearestSlotAfterDeadline.dateStr);
     const formattedDate = slotDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    
-    // Format time for display (convert 24h to 12h)
     const [startHour, startMinute] = nearestSlotAfterDeadline.startTime.split(':').map(Number);
     const startHour12 = startHour === 0 ? 12 : startHour > 12 ? startHour - 12 : startHour;
     const ampm = startHour >= 12 ? 'PM' : 'AM';
     const formattedTime = `${startHour12}:${String(startMinute).padStart(2, '0')} ${ampm}`;
-    
-    // Show confirm dialog
-    const shouldReschedule = confirm(`Task cannot be scheduled by deadline. Nearest available time is ${formattedDate} at ${formattedTime}. Reschedule?`);
-    
-    if (shouldReschedule) {
-      // User confirmed - schedule to nearest available slot
-      updateTask(task.id, { 
-        startTime: nearestSlotAfterDeadline.startTime, 
-        endTime: nearestSlotAfterDeadline.endTime,
-        deadline: nearestSlotAfterDeadline.dateStr
-      });
-    }
-    // If user clicks "No", do nothing (cancel auto-schedule)
-  }, [tasks, updateTask]);
+    const shouldReschedule = window.confirm(`Task cannot be scheduled by deadline. Nearest available time is ${formattedDate} at ${formattedTime}. Reschedule?`);
+    if (shouldReschedule) applySlot(nearestSlotAfterDeadline);
+  }, [updateTask]);
 
   const centerDayRef = useRef(centerDay);
   centerDayRef.current = centerDay;
@@ -539,18 +566,40 @@ const App = () => {
     setPanelDate(null);
     setHighlightedItem(null);
     setListFocus(null);
-    if (mode !== viewMode && (mode === 'day' || mode === 'week' || mode === 'month')) {
-      const target = sameMonthDayInYear(centerDayRef.current.getFullYear(), new Date());
-      if (!isSameDate(centerDayRef.current, target)) {
-        setFreezeAgendaToken((n) => n + 1);
-        setCenterDay(target);
-      }
-    }
     setViewMode(mode);
-  }, [viewMode]);
+  }, []);
 
   const prefersReducedMotion = () =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  useEffect(() => {
+    if (!isDrawerChrome || !drawerShown) return undefined;
+    const root = drawerPanelRef.current;
+    if (!root) return undefined;
+    const previouslyFocused = document.activeElement;
+    const focusable = () => [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+    const first = focusable()[0];
+    if (first instanceof HTMLElement) first.focus();
+    const onKey = (event) => {
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      if (!items.length) return;
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === firstItem) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && document.activeElement === lastItem) {
+        event.preventDefault();
+        firstItem.focus();
+      }
+    };
+    root.addEventListener('keydown', onKey);
+    return () => {
+      root.removeEventListener('keydown', onKey);
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+    };
+  }, [isDrawerChrome, drawerShown, drawerSection]);
 
   const closeDrawer = useCallback(() => {
     setDrawerOpen(false);
@@ -560,9 +609,6 @@ const App = () => {
 
   const openDrawer = useCallback((section = 'agenda') => {
     setDrawerSection(section === 'tasks' ? 'tasks' : 'agenda');
-    setCenterDay(startOfDay(new Date()));
-    setFocusNowToken((n) => n + 1);
-    setPinTodayToken((n) => n + 1);
     setDrawerPresent(true);
     setDrawerOpen(true);
     if (prefersReducedMotion()) setDrawerShown(true);
@@ -713,7 +759,8 @@ const App = () => {
   }, []);
 
   // Quick move: Move task/event to different date (preserves time)
-  const handleQuickMove = useCallback((task, target) => {
+  const handleQuickMove = useCallback((incoming, target) => {
+    const task = tasksRef.current.find((item) => item.id === incoming?.id) || incoming;
     if (!task) return;
     
     // Explicitly clear any highlighting to prevent unwanted highlights
@@ -748,8 +795,9 @@ const App = () => {
     let updates = { deadline: newDeadline };
     
     // Handle cross-day items: update endDeadline if needed (tasks and events)
-    if (task.endDeadline && task.deadline) {
-      const [oldDeadlineYear, oldDeadlineMonth, oldDeadlineDay] = task.deadline.split('-').map(Number);
+    const deadlineKey = deadlineKeyOf(task);
+    if (task.endDeadline && deadlineKey) {
+      const [oldDeadlineYear, oldDeadlineMonth, oldDeadlineDay] = deadlineKey.split('-').map(Number);
       const [oldEndDeadlineYear, oldEndDeadlineMonth, oldEndDeadlineDay] = task.endDeadline.split('-').map(Number);
       const oldDeadlineDate = new Date(oldDeadlineYear, oldDeadlineMonth - 1, oldDeadlineDay);
       const oldEndDeadlineDate = new Date(oldEndDeadlineYear, oldEndDeadlineMonth - 1, oldEndDeadlineDay);
@@ -786,8 +834,8 @@ const App = () => {
     }, 0);
   }, [updateTask]);
 
-  // Adjust duration: Adjust task/event duration
-  const handleExtendDuration = useCallback((task, deltaMinutes) => {
+  const handleExtendDuration = useCallback((incoming, deltaMinutes) => {
+    const task = tasksRef.current.find((item) => item.id === incoming?.id) || incoming;
     if (!task) return;
 
     if (task.type === 'task') {
@@ -799,91 +847,27 @@ const App = () => {
       if (newDuration < 1) return;
       
       const updates = { duration: newDuration };
-      
-      // If task is scheduled, update endTime
-      if (task.startTime && task.endTime) {
-        const [startHour, startMinute] = task.startTime.split(':').map(Number);
-        const startMinutes = startHour * 60 + startMinute;
-        const endMinutes = startMinutes + newDuration;
-        
-        // Check if extending past midnight
-        if (endMinutes >= 24 * 60) {
-          updates.endTime = formatTime(endMinutes - 24 * 60);
-
-          // Set endDeadline for cross-day
-          const [year, month, day] = task.deadline.split('-').map(Number);
-          const deadlineDate = new Date(year, month - 1, day);
-          deadlineDate.setDate(deadlineDate.getDate() + 1);
-          updates.endDeadline = formatDate(deadlineDate);
-        } else {
-          updates.endTime = formatTime(endMinutes);
-          // Clear endDeadline if no longer cross-day
-          if (task.endDeadline) {
-            updates.endDeadline = null;
-          }
-        }
+      const deadlineKey = deadlineKeyOf(task);
+      if (task.startTime && task.endTime && deadlineKey) {
+        Object.assign(updates, endFromDuration(deadlineKey, task.startTime, newDuration));
       }
-      
       updateTask(task.id, updates);
     } else if (task.type === 'event') {
-      // For events, calculate duration from startTime/endTime
       if (!task.startTime || !task.endTime) return;
-      
-      const [startHour, startMinute] = task.startTime.split(':').map(Number);
-      const [endHour, endMinute] = task.endTime.split(':').map(Number);
-      const startMinutes = startHour * 60 + startMinute;
-      let endMinutes = endHour * 60 + endMinute;
-      
-      // Handle cross-day events
-      if (task.endDeadline) {
-        const [deadlineYear, deadlineMonth, deadlineDay] = task.deadline.split('-').map(Number);
-        const [endDeadlineYear, endDeadlineMonth, endDeadlineDay] = task.endDeadline.split('-').map(Number);
-        const deadlineDate = new Date(deadlineYear, deadlineMonth - 1, deadlineDay);
-        const endDeadlineDate = new Date(endDeadlineYear, endDeadlineMonth - 1, endDeadlineDay);
-        const daysDiff = Math.round((endDeadlineDate - deadlineDate) / (1000 * 60 * 60 * 24));
-        endMinutes += daysDiff * 24 * 60;
-      } else if (endMinutes < startMinutes) {
-        endMinutes += 24 * 60; // Cross-day
+      const deadlineKey = deadlineKeyOf(task);
+      if (!deadlineKey) return;
+      const startMinutes = parseHm(task.startTime);
+      let endMinutes = parseHm(task.endTime);
+      if (startMinutes == null || endMinutes == null) return;
+      if (typeof task.endDeadline === 'string' && task.endDeadline) {
+        const daysDiff = Math.round((dateFromKey(task.endDeadline) - dateFromKey(deadlineKey)) / (24 * 60 * 60 * 1000));
+        endMinutes += Math.max(0, daysDiff) * 24 * 60;
+      } else if (endMinutes <= startMinutes) {
+        endMinutes += 24 * 60;
       }
-      
-      const currentDuration = endMinutes - startMinutes;
-      const newDuration = currentDuration + deltaMinutes;
-      
-      // Prevent if duration would be < 1 minute
+      const newDuration = endMinutes - startMinutes + deltaMinutes;
       if (newDuration < 1) return;
-      
-      // Calculate new end time
-      const newEndMinutes = startMinutes + newDuration;
-      
-      const updates = {};
-      
-      // Check if extending past midnight
-      if (newEndMinutes >= 24 * 60) {
-        updates.endTime = formatTime(newEndMinutes - 24 * 60);
-
-        // Set/update endDeadline
-        const [year, month, day] = task.deadline.split('-').map(Number);
-        const deadlineDate = new Date(year, month - 1, day);
-        deadlineDate.setDate(deadlineDate.getDate() + 1);
-        updates.endDeadline = formatDate(deadlineDate);
-      } else {
-        updates.endTime = formatTime(newEndMinutes);
-        const newEndH = Math.floor(newEndMinutes / 60);
-        const newEndM = newEndMinutes % 60;
-
-        // If endTime is 12 AM (00:00), it's technically cross-day, so keep endDeadline
-        if (newEndH === 0 && newEndM === 0) {
-          const [year, month, day] = task.deadline.split('-').map(Number);
-          const deadlineDate = new Date(year, month - 1, day);
-          deadlineDate.setDate(deadlineDate.getDate() + 1);
-          updates.endDeadline = formatDate(deadlineDate);
-        } else if (newEndMinutes >= startMinutes) {
-          // No longer cross-day, clear endDeadline
-          updates.endDeadline = null;
-        }
-      }
-      
-      updateTask(task.id, updates);
+      updateTask(task.id, endFromDuration(deadlineKey, task.startTime, newDuration));
     }
   }, [updateTask]);
 
@@ -1032,17 +1016,6 @@ const App = () => {
     return () => document.documentElement.classList.remove('hide-scrollbars');
   }, [isDrawerChrome, dragProgress]);
 
-  const prevDragProgressRef = useRef(dragProgress);
-  useEffect(() => {
-    const prevProgress = prevDragProgressRef.current;
-    const opened = prevProgress === 0 && dragProgress > 0;
-    const closed = prevProgress > 0 && dragProgress === 0;
-    prevDragProgressRef.current = dragProgress;
-    if (!opened && !closed) return;
-    setCenterDay(startOfDay(new Date()));
-    setFocusNowToken((n) => n + 1);
-  }, [dragProgress]);
-
   // Calculate the available width for the main layout
   const [mainLayoutWidth, setMainLayoutWidth] = useState(window.innerWidth);
   const mainLayoutRef = useRef();
@@ -1133,10 +1106,17 @@ const App = () => {
     <>
       <div className="frame-box">
         {syncError && (
-          <div className="sync-banner" role="status">{syncError}</div>
+          <div className="sync-banner" role="status">
+            {syncError}
+            {loadFailed && (
+              <button type="button" className="sync-banner-retry" onClick={() => setHydrateAttempt((n) => n + 1)}>
+                Retry
+              </button>
+            )}
+          </div>
         )}
         {!tasksReady && (
-          <div className="app-loading-mask">Loading calendar…</div>
+          <div className="app-loading-mask">{loadFailed ? 'Could not load your calendar.' : 'Loading calendar…'}</div>
         )}
         <div className="app-wrapper">
           <div
@@ -1156,7 +1136,12 @@ const App = () => {
               }}
             >
               <div
+                ref={isDrawerChrome ? drawerPanelRef : undefined}
                 className={isDrawerChrome ? 'app-drawer' : undefined}
+                id={isDrawerChrome ? 'drawer-panel' : undefined}
+                role={isDrawerChrome && drawerShown ? 'dialog' : undefined}
+                aria-modal={isDrawerChrome && drawerShown ? 'true' : undefined}
+                aria-label={isDrawerChrome ? 'Calendar drawer' : undefined}
                 data-section={isDrawerChrome ? drawerSection : undefined}
                 onClick={isDrawerChrome ? (e) => e.stopPropagation() : undefined}
                 onTransitionEnd={isDrawerChrome ? (event) => {
@@ -1177,9 +1162,11 @@ const App = () => {
                 <div className="drawer-section-jumps" role="tablist" aria-label="Agenda and tasks">
                   <button
                     type="button"
+                    id="drawer-tab-agenda"
                     role="tab"
                     className={drawerSection === 'agenda' ? 'is-active' : ''}
                     aria-selected={drawerSection === 'agenda'}
+                    aria-controls="drawer-panel"
                     onClick={() => {
                       setDrawerSection('agenda');
                       const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
@@ -1190,9 +1177,11 @@ const App = () => {
                   </button>
                   <button
                     type="button"
+                    id="drawer-tab-tasks"
                     role="tab"
                     className={drawerSection === 'tasks' ? 'is-active' : ''}
                     aria-selected={drawerSection === 'tasks'}
+                    aria-controls="drawer-panel"
                     title="Tasks and motivation"
                     onClick={() => {
                       setDrawerSection('tasks');
@@ -1604,8 +1593,8 @@ const App = () => {
                       setCenterDay={smoothNavigateTo}
                       tasks={tasks}
                       panelDate={panelDate}
-                      onDayClick={setPanelDate}
-                      onDayDoubleClick={openDayView}
+                      onDayClick={isCoarse ? openDayView : setPanelDate}
+                      onDayDoubleClick={isCoarse ? undefined : openDayView}
                       onMonthTitleClick={openMonthView}
                       highlightedItem={highlightedItem}
                       locateToken={locateToken}
@@ -1616,8 +1605,8 @@ const App = () => {
                       setCenterDay={navigateMonth}
                       tasks={tasks}
                       panelDate={panelDate}
-                      onDayClick={setPanelDate}
-                      onDayDoubleClick={openDayView}
+                      onDayClick={isCoarse ? openDayView : setPanelDate}
+                      onDayDoubleClick={isCoarse ? undefined : openDayView}
                       highlightedItem={highlightedItem}
                       onHighlightItem={handleHighlightItem}
                       compact={isCompact}
@@ -1675,6 +1664,7 @@ const App = () => {
                     duration: task.duration,
                     taskType: task.taskType,
                     type: task.type,
+                    endDeadline: task.endDeadline ?? null,
                   };
                   if (task.startTime && task.endTime) {
                     updates.startTime = task.startTime;
@@ -1727,6 +1717,7 @@ const App = () => {
                   duration: task.duration,
                   taskType: task.taskType,
                   type: task.type,
+                  endDeadline: task.endDeadline ?? null,
                 };
                 if (task.startTime && task.endTime) {
                   updates.startTime = task.startTime;

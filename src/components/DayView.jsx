@@ -211,11 +211,11 @@ const DayView = ({
       });
     };
 
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
     };
   }, [Boolean(agendaDrag)]);
 
@@ -280,6 +280,7 @@ const DayView = ({
           onAutoSchedule={onAutoSchedule}
           onQuickMove={onQuickMove}
           onExtendDuration={onExtendDuration}
+          onDragStart={handleAgendaPointerDragStart}
           createSession={isCompact ? null : createSession}
           onCancelCreate={closeCreate}
           onTimesChange={handleCreateTimesChange}

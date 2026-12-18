@@ -173,6 +173,8 @@ const MotivationSlider = ({ motivation, setMotivation }) => {
           min="1"
           max="5"
           step="0.01"
+          aria-label="Motivation level"
+          aria-valuetext={`${Math.round(displayValue)} of 5`}
           value={displayValue}
           onChange={handleChange}
           onMouseDown={handleMouseDown}

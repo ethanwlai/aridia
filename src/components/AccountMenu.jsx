@@ -56,6 +56,7 @@ export default function AccountMenu() {
         className="account-avatar"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={label ? `Account menu for ${label}` : 'Account menu'}
         onClick={() => setOpen((prev) => !prev)}
         title={label}
       >
