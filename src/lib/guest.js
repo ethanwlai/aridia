@@ -9,7 +9,11 @@ export function isGuestSession() {
 }
 
 export function setGuestSession() {
-  sessionStorage.setItem(GUEST_FLAG_KEY, '1');
+  try {
+    sessionStorage.setItem(GUEST_FLAG_KEY, '1');
+  } catch {
+    // ignore quota / private mode
+  }
 }
 
 export function clearGuestSession() {

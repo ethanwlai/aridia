@@ -601,18 +601,16 @@ body.day-agenda-create-open .calendar-search-slot {
   position: relative;
 }
 
-@media (max-width: 900px) {
-  .day-view-hybrid {
-    flex-direction: column;
-  }
+html.layout-drawer .day-view-hybrid {
+  flex-direction: column;
+}
 
-  .day-timeline {
-    border-right: none;
-    border-bottom: 1px solid #ece6f5;
-    min-height: 45%;
-  }
+html.layout-drawer .day-timeline {
+  border-right: none;
+  border-bottom: 1px solid #ece6f5;
+  min-height: 45%;
+}
 
-  .day-agenda {
-    max-width: none;
-  }
+html.layout-drawer .day-agenda {
+  max-width: none;
 }

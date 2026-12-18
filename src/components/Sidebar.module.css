@@ -172,6 +172,21 @@
 }
 
 /* Task delete button hover effect for sidebar */
-.taskCard:hover .task-delete-btn {
+.taskCard:hover .task-delete-btn,
+.taskCard:hover .task-complete-btn,
+.taskCard:hover .task-edit-btn,
+.taskCard:hover .task-actions-dropdown-trigger,
+.eventCard:hover .task-delete-btn,
+.eventCard:hover .task-complete-btn,
+.eventCard:hover .task-edit-btn,
+.eventCard:hover .task-actions-dropdown-trigger,
+.taskCard:focus-within .task-delete-btn,
+.taskCard:focus-within .task-complete-btn,
+.taskCard:focus-within .task-edit-btn,
+.taskCard:focus-within .task-actions-dropdown-trigger,
+.eventCard:focus-within .task-delete-btn,
+.eventCard:focus-within .task-complete-btn,
+.eventCard:focus-within .task-edit-btn,
+.eventCard:focus-within .task-actions-dropdown-trigger {
   opacity: 1 !important;
 }

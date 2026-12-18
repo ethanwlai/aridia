@@ -187,6 +187,15 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
                 <div 
                   key={task.id}
                   className="task-list-item"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={task.title || 'Task'}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    onLocateItem?.(task);
+                  }}
                   onClick={(e) => {
                     if (e.target.closest('.task-delete-btn, .task-complete-btn, .task-edit-btn, .task-actions-dropdown-trigger, .task-actions-dropdown-menu, .task-actions-dropdown-submenu')) {
                       return;
@@ -385,7 +394,7 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
                       pointerEvents: 'none',
                     }}>
                       {/* Edit Button */}
-                      <div
+                      <button type="button" aria-label="Edit"
                         className="task-edit-btn"
                         style={{
                           width: '14px',
@@ -415,11 +424,11 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
                         </svg>
-                      </div>
+                      </button>
 
                       {/* Complete Button */}
                       {onUpdateStatus && (
-                        <div
+                        <button type="button" aria-label="Mark complete"
                           className={`task-complete-btn ${task.status === 'completed' ? 'selected' : ''}`}
                           style={{
                             width: '14px',
@@ -450,11 +459,11 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                             <polyline points="20,6 9,17 4,12"></polyline>
                           </svg>
-                        </div>
+                        </button>
                       )}
 
                       {/* Delete Button */}
-                      <div
+                      <button type="button" aria-label="Delete"
                         className="task-delete-btn"
                         style={{
                           width: '14px',
@@ -499,7 +508,7 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
                           <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
                           <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
                         </svg>
-                      </div>
+                      </button>
                     </div>
                 </div>
               );

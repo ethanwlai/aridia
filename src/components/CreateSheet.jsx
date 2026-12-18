@@ -55,10 +55,38 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
     document.addEventListener('keydown', onKey);
     if (!peek) document.body.classList.add('create-sheet-open');
 
+    const root = sheetRef.current;
+    const previouslyFocused = document.activeElement;
+    const focusable = () => (root
+      ? [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      : []);
+    const focusTimer = window.requestAnimationFrame(() => {
+      const first = focusable()[0];
+      if (first instanceof HTMLElement) first.focus();
+    });
+    const onTab = (event) => {
+      if (event.key !== 'Tab' || !root) return;
+      const items = focusable();
+      if (!items.length) return;
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === firstItem) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && document.activeElement === lastItem) {
+        event.preventDefault();
+        firstItem.focus();
+      }
+    };
+    root?.addEventListener('keydown', onTab);
+
     return () => {
       window.visualViewport?.removeEventListener('resize', update);
       window.removeEventListener('resize', update);
       document.removeEventListener('keydown', onKey);
+      root?.removeEventListener('keydown', onTab);
+      window.cancelAnimationFrame(focusTimer);
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
       if (!peek) document.body.classList.remove('create-sheet-open');
     };
   }, [open, onClose, peek]);
@@ -254,6 +282,7 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal={peek ? 'false' : 'true'}
+        aria-label={peek ? 'New item' : 'Create or edit'}
       >
         {useCenter ? (
           <div ref={sizerRef} className="create-sheet-sizer">

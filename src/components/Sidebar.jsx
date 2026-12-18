@@ -30,13 +30,18 @@ function closeOpenSidebarDropdown() {
 
 // Helper: check if a task is currently happening
 function isTaskCurrent(task) {
-  if (!task.startTime || !task.endTime) return false;
+  if (!task.startTime || !task.endTime || !task.deadline) return false;
   const now = new Date();
   const [startHour, startMinute] = task.startTime.split(':').map(Number);
   const [endHour, endMinute] = task.endTime.split(':').map(Number);
-  const start = new Date(now);
+  const start = parseLocalDate(task.deadline);
+  if (!start) return false;
   start.setHours(startHour, startMinute, 0, 0);
-  const end = new Date(now);
+  const end = task.endDeadline ? parseLocalDate(task.endDeadline) : new Date(start);
+  if (!end) return false;
+  if (!task.endDeadline && (endHour < startHour || (endHour === startHour && endMinute <= startMinute))) {
+    end.setDate(end.getDate() + 1);
+  }
   end.setHours(endHour, endMinute, 0, 0);
   return now >= start && now <= end;
 }
@@ -519,7 +524,7 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
   return (
     <div className={styles.sidebar} data-agenda-pane>
       <AccountMenu />
-      <Header />
+      <Header centerDay={centerDay} />
       <div className={styles.sidebarContent} ref={sidebarContentRef} data-agenda-scroll>
         {allTaskDates.map((date, index) => {
           const isCurrent = isToday(date);
@@ -540,7 +545,7 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                   type="button"
                   className={`${styles.dayToggle} ${isExpanded ? styles.dayToggleExpanded : ''}`}
                   aria-expanded={isExpanded}
-                  aria-label={isExpanded ? `Collapse ${label}` : `Expand ${label}`}
+                  aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${label}, ${format(date, 'MMMM d')}`}
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -582,13 +587,11 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                   if (weatherError && index === 0) {
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4, gap: 2 }}>
-                        <span style={{ color: '#ff6b6b', fontSize: '0.7rem' }}>⚠️</span>
-                        <span style={{ fontWeight: 600, fontSize: '0.7rem', color: '#ccc', textTransform: 'uppercase' }}>Error</span>
+                        <span style={{ fontWeight: 600, fontSize: '0.7rem', color: '#ccc' }}>Weather isn&apos;t available right now.</span>
                       </div>
                     );
                   }
                   
-                  // Show weather data if available, otherwise show "No weather information available"
                   if (w) {
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4, gap: 2 }}>
@@ -596,13 +599,8 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                         <span style={{ fontWeight: 600, fontSize: '0.7rem', color: 'white', textTransform: 'uppercase' }}>{Math.round(w.high)}°/{Math.round(w.low)}°</span>
                       </div>
                     );
-                  } else {
-                    return (
-                      <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4, gap: 2 }}>
-                        <span style={{ fontWeight: 600, fontSize: '0.7rem', color: '#ccc', textTransform: 'uppercase' }}>Weather unavailable</span>
-                      </div>
-                    );
                   }
+                  return null;
                 })()}
               </div>
               {isExpanded && (
@@ -617,7 +615,15 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                         key={`${task.id}-${i}`} 
                         data-task-id={task.id}
                         className={`${task.type === 'event' ? styles.eventCard : styles.taskCard} ${isCurrent ? styles.currentTask : ''} ${statusClass}`}
+                        tabIndex={0}
+                        aria-label={task.title || (task.type === 'event' ? 'Event' : 'Task')}
                         draggable={false}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key !== 'Enter' && e.key !== ' ') return;
+                          e.preventDefault();
+                          onItemClick?.({ id: task.id, type: task.type });
+                        }}
                         style={{
                           opacity: highlightedItem && highlightedItem.id !== task.id ? 0.3 : 1,
                           transition: 'opacity 0.2s ease',
@@ -719,7 +725,7 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                          </div>
                          
                                                   {/* Trash can button - moved to bottom-right */}
-                         <div
+                         <button type="button" aria-label="Delete"
                            className="task-delete-btn"
                            style={{
                              position: 'absolute',
@@ -752,10 +758,10 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                             <polyline points="3,6 5,6 21,6"></polyline>
                             <path d="M19,6v14a2,2 0 0,1 -2,2H7a2,2 0 0,1 -2,-2V6m3,0V4a2,2 0 0,1 2,-2h4a2,2 0 0,1 2,2v2"></path>
                           </svg>
-                        </div>
+                        </button>
 
                                                  {/* Green checkmark button - only visible on hover */}
-                         <div
+                         <button type="button" aria-label="Mark complete"
                            className={`task-complete-btn ${task.status === 'completed' ? 'selected' : ''}`}
                            style={{
                              position: 'absolute',
@@ -788,11 +794,11 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                             <polyline points="20,6 9,17 4,12"></polyline>
                           </svg>
-                        </div>
+                        </button>
 
                         {/* Edit button - only visible on hover */}
                         {onEdit && (
-                          <div
+                          <button type="button" aria-label="Edit"
                             className="task-edit-btn"
                             style={{
                               position: 'absolute',
@@ -824,7 +830,7 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                               <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
                             </svg>
-                          </div>
+                          </button>
                         )}
                         
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -581,9 +581,12 @@ const TaskActionsDropdown = ({
   return (
     <>
       {/* 3-dot trigger button */}
-      <div
+      <button
+        type="button"
         ref={triggerRef}
         className="task-actions-dropdown-trigger"
+        aria-label="More actions"
+        aria-haspopup="menu"
         style={{
           width: '14px',
           height: '14px',
@@ -633,7 +636,7 @@ const TaskActionsDropdown = ({
           <circle cx="12" cy="5" r="1"></circle>
           <circle cx="12" cy="19" r="1"></circle>
         </svg>
-      </div>
+      </button>
 
       {/* Dropdown menu - rendered via portal to escape parent opacity */}
       {isOpen && isPositionCalculated && createPortal(

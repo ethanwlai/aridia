@@ -98,6 +98,11 @@ export default function LandingPage({ onContinueAsGuest, onOpenCalendar }) {
           <p className="landing-lead">
             Tasks that change with how you feel, so you can get more done.
           </p>
+          {!onOpenCalendar && (
+            <p className="landing-guest-note">
+              Guest tasks stay on this device after you close the tab.
+            </p>
+          )}
         </div>
         <LandingDemo />
       </main>

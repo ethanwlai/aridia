@@ -9,7 +9,7 @@ import StackedBlockLabel from './StackedBlockLabel';
 import NowMarker from './NowMarker';
 import CreateSheet from './CreateSheet';
 import CalendarViewNav from './CalendarViewNav';
-import { assignOverlapLanes, getLanedBlockBounds, BLOCK_V_GAP, formatShortTimeRange, SHORT_BLOCK, getItemColor, snapMinutes, getItemDurationMinutes, formatMinutes, toggleCalendarHighlight, isCalendarHighlighted, startOfDay, scrollHighlightedIntoView, highlightedTaskSelector } from '../utils/calendarItems';
+import { assignOverlapLanes, getLanedBlockBounds, BLOCK_V_GAP, formatShortTimeRange, SHORT_BLOCK, getItemColor, snapMinutes, getItemDurationMinutes, formatMinutes, timeUpdatesForDrop, toggleCalendarHighlight, isCalendarHighlighted, startOfDay, scrollHighlightedIntoView, highlightedTaskSelector } from '../utils/calendarItems';
 import { useLayoutMode } from '../hooks/useLayoutMode';
 import { BASE_HOUR_HEIGHT, useCalendarPinchZoom } from '../hooks/useCalendarPinchZoom';
 
@@ -1772,28 +1772,14 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
     const task = dragTaskRef.current;
     const position = dragState.position;
     
-    // Calculate end time based on task duration
-    const totalMinutes = task.duration || 30;
-    const endTime = new Date(0, 0, 0, position.hour, position.minute + totalMinutes);
-    const endHour = endTime.getHours();
-    const endMinute = endTime.getMinutes();
-    
-    // Format times
-    const startTimeStr = `${String(position.hour).padStart(2, '0')}:${String(position.minute).padStart(2, '0')}`;
-    const endTimeStr = `${String(endHour).padStart(2, '0')}:${String(endMinute).padStart(2, '0')}`;
-    
-    // Get the date for the column
+    const duration = getItemDurationMinutes(task);
     const date = days[position.colIdx];
-    const deadline = format(date, 'yyyy-MM-dd');
-    
-    
-    // Update the task
-    if (onUpdateTask) {
-      onUpdateTask(task.id, {
-        deadline,
-        startTime: startTimeStr,
-        endTime: endTimeStr,
-      });
+    if (onUpdateTask && date) {
+      onUpdateTask(task.id, timeUpdatesForDrop(
+        date,
+        position.hour * 60 + position.minute,
+        duration,
+      ));
       
 
     }
@@ -1932,21 +1918,10 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
         : snapStartFromPosition(position || { hour: 0, minute: 0 }, drag.clickOffsetY, SNAP_MINUTES, rowHeightRef.current);
 
       const startMinutes = snappedStart.startMinutes;
-      const endTotalMinutes = startMinutes + duration;
-      const startTimeStr = formatMinutes(startMinutes);
-      const endTimeStr = endTotalMinutes >= 24 * 60
-        ? formatMinutes(endTotalMinutes - 24 * 60)
-        : formatMinutes(endTotalMinutes);
-
       const date = position ? days[position.colIdx] : days[0];
-      const deadline = format(date, 'yyyy-MM-dd');
 
-      if (onUpdateTask && task.id) {
-        onUpdateTask(task.id, {
-          deadline,
-          startTime: startTimeStr,
-          endTime: endTimeStr,
-        });
+      if (onUpdateTask && task.id && date) {
+        onUpdateTask(task.id, timeUpdatesForDrop(date, startMinutes, duration));
       }
     }
 
@@ -2216,14 +2191,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
       const date = days[colIdx] || days[originDayIdx] || days[0];
       if (!date || !onUpdateTask) return;
       const startMinutes = preview.startMinutes ?? 0;
-      const endTotalMinutes = startMinutes + duration;
-      onUpdateTask(taskData.id, {
-        deadline: format(date, 'yyyy-MM-dd'),
-        startTime: formatMinutes(startMinutes),
-        endTime: endTotalMinutes >= 24 * 60
-          ? formatMinutes(endTotalMinutes - 24 * 60)
-          : formatMinutes(endTotalMinutes),
-      });
+      onUpdateTask(taskData.id, timeUpdatesForDrop(date, startMinutes, duration));
     };
 
     const onMove = (moveEvent) => {
@@ -2232,7 +2200,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
     const onUp = (upEvent) => {
       finish({ save: true, clientX: upEvent.clientX, clientY: upEvent.clientY });
     };
-    const onCancel = () => {};
+    const onCancel = () => finish({ save: false });
     const onTouchMove = (event) => {
       const touch = event.touches[0];
       if (!touch) return;
@@ -2532,30 +2500,10 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
           // Group tasks by visible day index
           const tasksByDay = visibleDays.map(day => []);
           tasks.forEach((task, idx) => {
-            if (!task.deadline) return;
-            
-            // Ensure task has startTime and endTime for dragging
-            let startTime = task.startTime;
-            let endTime = task.endTime;
-            
-            // If task doesn't have startTime/endTime, calculate them from duration
-            if (!startTime || !endTime) {
-              const duration = task.duration || 30; // Default 30 minutes
-              const [year, month, day] = task.deadline.split('-').map(Number);
-              const taskDate = new Date(year, month - 1, day);
-              
-              // Default to 9 AM start time
-              const defaultStartHour = 9;
-              const defaultStartMinute = 0;
-              
-              startTime = `${String(defaultStartHour).padStart(2, '0')}:${String(defaultStartMinute).padStart(2, '0')}`;
-              
-              // Calculate end time based on duration
-              const endTotalMinutes = defaultStartHour * 60 + defaultStartMinute + duration;
-              const endHour = Math.floor(endTotalMinutes / 60);
-              const endMinute = endTotalMinutes % 60;
-              endTime = `${String(endHour).padStart(2, '0')}:${String(endMinute).padStart(2, '0')}`;
-            }
+            if (!task.deadline || !task.startTime || !task.endTime) return;
+
+            const startTime = task.startTime;
+            const endTime = task.endTime;
             
             // Parse start and end times and dates
             const [startYear, startMonth, startDay] = task.deadline.split('-').map(Number);
@@ -2570,19 +2518,11 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
             } else if (endHour < startHour || (endHour === startHour && endMinute <= startMinute)) {
               endDate.setDate(endDate.getDate() + 1);
             }
-            // #region agent log
-            if (endDate.getTime() < startDate.getTime()) {
-              fetch('http://127.0.0.1:7371/ingest/2eed45bb-2200-47aa-912e-5e702c03d5d8',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'f391a9'},body:JSON.stringify({sessionId:'f391a9',runId:'pre-fix',hypothesisId:'D',location:'CalendarGrid.jsx:spanCheck',message:'invalid span end before start',data:{taskId:task.id,deadline:task.deadline,endDeadline:task.endDeadline||null,startDate:startDate.toDateString(),endDate:endDate.toDateString()},timestamp:Date.now()})}).catch(()=>{});
-            }
-            // #endregion
-            let placedOnVisible = false;
-            // Find all days this task spans in visibleDays
             visibleDays.forEach((dayObj, dayIdx) => {
               // If dayObj is between startDate and endDate (inclusive)
               const isAfterOrSameStart = dayObj >= startDate;
               const isBeforeOrSameEnd = dayObj <= endDate;
               if (isAfterOrSameStart && isBeforeOrSameEnd) {
-                placedOnVisible = true;
                 // For the first day, use the real start time
                 // For the last day, use the real end time
                 // For middle days, use 00:00 to 23:59
@@ -2630,14 +2570,6 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                 });
               }
             });
-            // #region agent log
-            if (!placedOnVisible) {
-              const visibleHasStart = visibleDays.some(d => d.getTime() === startDate.getTime());
-              if (visibleHasStart || endDate.getTime() < startDate.getTime()) {
-                fetch('http://127.0.0.1:7371/ingest/2eed45bb-2200-47aa-912e-5e702c03d5d8',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'f391a9'},body:JSON.stringify({sessionId:'f391a9',runId:'pre-fix',hypothesisId:'D',location:'CalendarGrid.jsx:notPlaced',message:'task not placed on visible days',data:{taskId:task.id,deadline:task.deadline,endDeadline:task.endDeadline||null,visibleHasStart,spanInvalid:endDate.getTime()<startDate.getTime(),visibleDayCount:visibleDays.length},timestamp:Date.now()})}).catch(()=>{});
-              }
-            }
-            // #endregion
           });
           // For each visible day, sort and render blocks
           return tasksByDay.flatMap((dayTasks, dayIdx) => {
@@ -3068,7 +3000,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                     pointerEvents: 'none',
                   }}>
                     {/* Green check mark button - only visible on hover */}
-                    <div
+                    <button type="button" aria-label="Mark complete"
                       className={`task-complete-btn ${(block._group ? block.tasks[0].status === 'completed' : block.status === 'completed') ? 'selected' : ''}`}
                       data-task-status={block._group ? block.tasks[0].status : block.status}
                       data-is-selected={(block._group ? block.tasks[0].status === 'completed' : block.status === 'completed') ? 'true' : 'false'}
@@ -3107,10 +3039,10 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                         <polyline points="20,6 9,17 4,12"></polyline>
                       </svg>
-                    </div>
+                    </button>
 
                     {/* Delete button - only visible on hover */}
-                    <div
+                    <button type="button" aria-label="Delete"
                       className="task-delete-btn"
                       data-task-status={block._group ? block.tasks[0].status : block.status}
                       data-is-selected="false"
@@ -3161,7 +3093,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                         <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
                         <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
                       </svg>
-                    </div>
+                    </button>
                   </div>
                   
                   {/* Long block horizontal button row at bottom right */}
@@ -3181,7 +3113,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                     }}>
                       {/* Edit button for long blocks */}
                       {onEdit && (
-                        <div
+                        <button type="button" aria-label="Edit"
                           className="task-edit-btn"
                           style={{
                             width: '14px',
@@ -3212,10 +3144,10 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
                           </svg>
-                        </div>
+                        </button>
                       )}
                       {/* Green check mark button for long blocks */}
-                      <div
+                      <button type="button" aria-label="Mark complete"
                         className={`task-complete-btn ${(block._group ? block.tasks[0].status === 'completed' : block.status === 'completed') ? 'selected' : ''}`}
                         style={{
                           width: '14px',
@@ -3247,10 +3179,10 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                           <polyline points="20,6 9,17 4,12"></polyline>
                         </svg>
-                      </div>
+                      </button>
                       
                       {/* Delete button for long blocks */}
-                      <div
+                      <button type="button" aria-label="Delete"
                         className="task-delete-btn"
                         data-task-status={block._group ? block.tasks[0].status : block.status}
                         data-is-selected="false"
@@ -3298,7 +3230,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                           <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
                           <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
                         </svg>
-                      </div>
+                      </button>
                     </div>
                   )}
                   
@@ -3353,7 +3285,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                               }}>
                                 {/* Edit button for short blocks */}
                                 {onEdit && (
-                                  <div
+                                  <button type="button" aria-label="Edit"
                                     className="task-edit-btn"
                                     style={{
                                       width: '14px',
@@ -3384,10 +3316,10 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                       <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
                                     </svg>
-                                  </div>
+                                  </button>
                                 )}
                                 {/* Complete button for short blocks */}
-                                <div
+                                <button type="button" aria-label="Mark complete"
                                   className={`task-complete-btn ${(block._group ? block.tasks[0].status === 'completed' : block.status === 'completed') ? 'selected' : ''}`}
                                   style={{
                                     width: '14px',
@@ -3419,9 +3351,9 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                                     <polyline points="20,6 9,17 4,12"></polyline>
                                   </svg>
-                                </div>
+                                </button>
                                 {/* Delete button for short blocks */}
-                                <div
+                                <button type="button" aria-label="Delete"
                                   className="task-delete-btn"
                                   data-task-status={block._group ? block.tasks[0].status : block.status}
                                   data-is-selected="false"
@@ -3469,7 +3401,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                                     <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
                                     <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
                                   </svg>
-                                </div>
+                                </button>
                                 {/* TaskActionsDropdown for short blocks */}
                                 <div style={{ pointerEvents: 'auto' }}>
                                   <TaskActionsDropdown
@@ -3550,7 +3482,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                           }}>
                             {/* Edit button for short blocks */}
                             {onEdit && (
-                              <div
+                              <button type="button" aria-label="Edit"
                                 className="task-edit-btn"
                                 style={{
                                   width: '14px',
@@ -3581,10 +3513,10 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                   <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
                                 </svg>
-                              </div>
+                              </button>
                             )}
                             {/* Complete button for short blocks */}
-                            <div
+                            <button type="button" aria-label="Mark complete"
                               className={`task-complete-btn ${(block._group ? block.tasks[0].status === 'completed' : block.status === 'completed') ? 'selected' : ''}`}
                               style={{
                                 width: '14px',
@@ -3616,9 +3548,9 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                                 <polyline points="20,6 9,17 4,12"></polyline>
                               </svg>
-                            </div>
+                            </button>
                             {/* Delete button for short blocks */}
-                            <div
+                            <button type="button" aria-label="Delete"
                               className="task-delete-btn"
                               style={{
                                 width: '14px',
@@ -3664,7 +3596,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                                 <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
                                 <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
                               </svg>
-                            </div>
+                            </button>
                             {/* TaskActionsDropdown for short blocks */}
                             <div style={{ pointerEvents: 'auto' }}>
                               <TaskActionsDropdown

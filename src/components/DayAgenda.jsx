@@ -34,13 +34,28 @@ function AgendaRow({
   onAutoSchedule,
   onQuickMove,
   onExtendDuration,
+  onDragStart,
 }) {
   const completed = item.status === 'completed';
   return (
     <div
       className={`day-agenda-row${completed ? ' is-completed' : ''}${isDragging ? ' is-dragging' : ''}`}
       data-task-id={item.id}
+      role="button"
+      tabIndex={0}
+      aria-label={getItemTitle(item)}
       draggable={false}
+      onPointerDown={(e) => {
+        if (e.button != null && e.button !== 0) return;
+        if (e.target.closest('.day-agenda-row-actions')) return;
+        onDragStart?.(item, e);
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        toggleCalendarHighlight(highlightedItem, onHighlightItem, item);
+      }}
       style={{ opacity: getCalendarHighlightOpacity(highlightedItem, item) }}
       onClick={(e) => {
         if (e.target.closest('.day-agenda-row-actions')) return;
@@ -61,6 +76,7 @@ function AgendaRow({
           <button
             type="button"
             className="day-agenda-icon-btn task-edit-btn"
+            aria-label="Edit"
             title="Edit"
             onClick={() => onEdit(item)}
           >
@@ -72,6 +88,7 @@ function AgendaRow({
         <button
           type="button"
           className={`day-agenda-icon-btn task-complete-btn${completed ? ' selected' : ''}`}
+          aria-label="Mark complete"
           title="Complete"
           onClick={() => onUpdateStatus?.(item.id, completed ? 'active' : 'completed')}
         >
@@ -82,6 +99,7 @@ function AgendaRow({
         <button
           type="button"
           className="day-agenda-icon-btn task-delete-btn"
+          aria-label="Delete"
           title="Delete"
           onClick={() => onDelete?.(item.id)}
         >
@@ -119,6 +137,7 @@ export default function DayAgenda({
   onAutoSchedule,
   onQuickMove,
   onExtendDuration,
+  onDragStart,
   createSession = null,
   onCancelCreate,
   onTimesChange,
@@ -175,6 +194,7 @@ export default function DayAgenda({
       onAutoSchedule={onAutoSchedule}
       onQuickMove={onQuickMove}
       onExtendDuration={onExtendDuration}
+      onDragStart={onDragStart}
     />
   );
 

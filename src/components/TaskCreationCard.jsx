@@ -18,6 +18,12 @@ const TASK_TYPE_COLORS = {
 };
 const DEFAULT_TASK_TYPES = ['Work', 'School', 'Extra', 'Entertainment'];
 
+function activateOnKey(event) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  event.currentTarget.click();
+}
+
 const DatePillsInput = forwardRef(({ value, onClick, isDatePickerOpen }, ref) => {
   let mm = '', dd = '', yyyy = '';
   if (value) {
@@ -42,21 +48,39 @@ const DatePillsInput = forwardRef(({ value, onClick, isDatePickerOpen }, ref) =>
         onClick={handleClick}
         tabIndex={0}
         role="button"
+        aria-label="Pick a date"
         title="Pick a date"
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          handleClick(e);
+        }}
       >{mm || 'MM'}</span>
       <span
         className={`pill pill-date pill-date-trigger${isDatePickerOpen ? ' active' : ''}`}
         onClick={handleClick}
         tabIndex={0}
         role="button"
+        aria-label="Pick a date"
         title="Pick a date"
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          handleClick(e);
+        }}
       >{dd || 'DD'}</span>
       <span
         className={`pill pill-date pill-date-trigger pill-year${isDatePickerOpen ? ' active' : ''}`}
         onClick={handleClick}
         tabIndex={0}
         role="button"
+        aria-label="Pick a date"
         title="Pick a date"
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          handleClick(e);
+        }}
       >{yyyy || 'YYYY'}</span>
     </div>
   );
@@ -2368,7 +2392,9 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
                 className={`pill pill-time pill-time-trigger${showTimePicker && timePickerTarget === 'start' ? ' active' : ''}`}
                 tabIndex={0}
                 role="button"
+                aria-label="Pick start time"
                 title="Pick start time"
+                onKeyDown={activateOnKey}
                 ref={startTimePillRef}
                 onClick={() => { 
                   if (showTimePicker) {
@@ -2393,7 +2419,9 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
                 className={`pill pill-time pill-time-trigger${showTimePicker && timePickerTarget === 'end' ? ' active' : ''}`}
                 tabIndex={0}
                 role="button"
+                aria-label="Pick end time"
                 title="Pick end time"
+                onKeyDown={activateOnKey}
                 ref={endTimePillRef}
                 onClick={() => { 
                   if (showTimePicker) {
@@ -2418,7 +2446,9 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
               className={`pill pill-duration pill-duration-trigger${showDurationPicker ? ' active' : ''}`}
               tabIndex={0}
               role="button"
+              aria-label="Pick duration"
               title="Pick duration"
+              onKeyDown={activateOnKey}
               ref={durationPillRef}
               onClick={() => { setShowDurationPicker(v => !v); setShowTimePicker(false); }}
             >{formatDuration(taskDuration)}</span>

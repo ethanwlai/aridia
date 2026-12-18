@@ -7,12 +7,26 @@ import './TaskForm.css';
 import { useLayoutMode } from '../hooks/useLayoutMode';
 import { watchCompactDatePopper } from '../utils/placeCompactDatePopper';
 
+function activateOnKey(event) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  event.currentTarget.click();
+}
+
 function isWholeInRange(value, min, max) {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
 function isValidDate(date) {
   return date instanceof Date && !Number.isNaN(date.getTime());
+}
+
+function parseDeadlineKey(value) {
+  if (typeof value !== 'string') return null;
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function dateFromTimeParts(hour, minute) {
@@ -1529,8 +1543,8 @@ const TaskForm = ({
           if (!targetDate) {
             const dateText = element.textContent;
             if (dateText && !isNaN(dateText)) {
-              const currentMonth = deadline ? new Date(deadline).getMonth() : new Date().getMonth();
-              const currentYear = deadline ? new Date(deadline).getFullYear() : new Date().getFullYear();
+              const currentMonth = parseDeadlineKey(deadline)?.getMonth() ?? new Date().getMonth();
+              const currentYear = parseDeadlineKey(deadline)?.getFullYear() ?? new Date().getFullYear();
               targetDate = createLocalDate(currentYear, currentMonth + 1, parseInt(dateText));
             }
           }
@@ -1608,8 +1622,8 @@ const TaskForm = ({
           if (!initialDate) {
             const dateText = dateElement.textContent;
             if (dateText && !isNaN(dateText)) {
-              const currentMonth = deadline ? new Date(deadline).getMonth() : new Date().getMonth();
-              const currentYear = deadline ? new Date(deadline).getFullYear() : new Date().getFullYear();
+              const currentMonth = parseDeadlineKey(deadline)?.getMonth() ?? new Date().getMonth();
+              const currentYear = parseDeadlineKey(deadline)?.getFullYear() ?? new Date().getFullYear();
               initialDate = createLocalDate(currentYear, currentMonth + 1, parseInt(dateText));
             }
           }
@@ -1661,7 +1675,7 @@ const TaskForm = ({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!name.trim() || !deadline || isNaN(new Date(deadline).getTime())) {
+    if (!name.trim() || !parseDeadlineKey(deadline)) {
       alert(`Please enter a ${creationType} name and valid deadline.`);
       return;
     }
@@ -1671,8 +1685,23 @@ const TaskForm = ({
         alert("Please select both start and end times for the event.");
         return;
       }
-      if (formatTime(startTime, '24') === formatTime(endTime, '24')) {
+      const startLabel = formatTime(startTime, '24');
+      const endLabel = formatTime(endTime, '24');
+      if (startLabel === endLabel) {
+        alert('Start and end time need to be different.');
         return;
+      }
+      const [startHour, startMinute] = startLabel.split(':').map(Number);
+      const [endHour, endMinute] = endLabel.split(':').map(Number);
+      const crossesMidnight = endHour * 60 + endMinute <= startHour * 60 + startMinute;
+      let endDeadline = null;
+      if (crossesMidnight) {
+        const endDate = parseDeadlineKey(deadline);
+        endDate.setDate(endDate.getDate() + 1);
+        const y = endDate.getFullYear();
+        const m = String(endDate.getMonth() + 1).padStart(2, '0');
+        const d = String(endDate.getDate()).padStart(2, '0');
+        endDeadline = `${y}-${m}-${d}`;
       }
 
       const event = {
@@ -1681,10 +1710,11 @@ const TaskForm = ({
         title: name,
         description,
         taskType,
-        startTime: formatTime(startTime, '24'),
-        endTime: formatTime(endTime, '24'),
-        deadline, // store as raw string (YYYY-MM-DD)
-        type: 'event', // This will make it appear in calendar but not task list
+        startTime: startLabel,
+        endTime: endLabel,
+        deadline,
+        endDeadline,
+        type: 'event',
       };
 
       addTask(event); // Use addTask for now, but with type: 'event'
@@ -2318,7 +2348,9 @@ const TaskForm = ({
                       className={`pill pill-time pill-time-trigger${showTimePicker && timePickerTarget === 'start' ? ' active' : ''}`}
                       tabIndex={0}
                       role="button"
+                      aria-label="Pick start time"
                       title="Pick start time"
+                      onKeyDown={activateOnKey}
                       ref={startTimePillRef}
                       onClick={() => {
                         setShowTimePicker(true);
@@ -2337,7 +2369,9 @@ const TaskForm = ({
                       className={`pill pill-time pill-time-trigger${showTimePicker && timePickerTarget === 'end' ? ' active' : ''}`}
                       tabIndex={0}
                       role="button"
+                      aria-label="Pick end time"
                       title="Pick end time"
+                      onKeyDown={activateOnKey}
                       ref={endTimePillRef}
                       onClick={() => {
                         setShowTimePicker(true);
@@ -2386,7 +2420,9 @@ const TaskForm = ({
                     className={`pill pill-time pill-time-trigger${showTimePicker && timePickerTarget === 'start' ? ' active' : ''}`}
                     tabIndex={0}
                     role="button"
+                    aria-label="Pick start time"
                     title="Pick start time"
+                    onKeyDown={activateOnKey}
                     ref={startTimePillRef}
                     onClick={() => { 
                       setShowTimePicker(true); 
@@ -2429,7 +2465,9 @@ const TaskForm = ({
                     className={`pill pill-time pill-time-trigger${showTimePicker && timePickerTarget === 'end' ? ' active' : ''}`}
                     tabIndex={0}
                     role="button"
+                    aria-label="Pick end time"
                     title="Pick end time"
+                    onKeyDown={activateOnKey}
                     ref={endTimePillRef}
                     onClick={() => { 
                       setShowTimePicker(true); 

@@ -2,8 +2,9 @@
 import React from 'react';
 import './Header.css';
 
-const Header = () => {
-  const currentMonthYear = new Date().toLocaleString('default', {
+const Header = ({ centerDay }) => {
+  const viewed = centerDay instanceof Date && !Number.isNaN(centerDay.getTime()) ? centerDay : new Date();
+  const currentMonthYear = viewed.toLocaleString('default', {
     month: 'long',
     year: 'numeric',
   });

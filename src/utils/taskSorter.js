@@ -71,7 +71,7 @@ export const sortTasks = (tasks, motivation) => {
 
     return {
       ...task,
-      deadline,
+      deadlineDate: deadline,
       score,
       mfit,
       durgency,

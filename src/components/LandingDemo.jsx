@@ -172,7 +172,7 @@ export default function LandingDemo() {
   const eventCount = calendarItems.filter((t) => t.type === 'event').length;
 
   return (
-    <div className={`landing-demo${step.dashOpen ? ' is-open' : ''}`} aria-hidden="true">
+    <div className={`landing-demo${step.dashOpen ? ' is-open' : ''}`} aria-hidden="true" inert>
       <div className="landing-demo-product">
         <aside className="landing-demo-dash dashboard-panel">
           <div className="landing-demo-dash-inner">

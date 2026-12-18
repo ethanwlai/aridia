@@ -135,6 +135,9 @@ export default function MonthCalendarGrid({
                     <div
                       key={item.id || `${getItemTitle(item)}-${item.startTime || ''}`}
                       className="mcg-chip"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={getItemTitle(item)}
                       data-task-id={item.id}
                       style={{
                         background: getItemColor(item),
@@ -148,6 +151,11 @@ export default function MonthCalendarGrid({
                         if (!onHighlightItem) return;
                         if (chipSelected) onHighlightItem(null);
                         else onHighlightItem({ id: item.id, type: item.type });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        e.currentTarget.click();
                       }}
                     >
                       <span className="mcg-chip-label">{getItemTitle(item)}</span>
