@@ -6,6 +6,8 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
 import ConfirmEmailPage from './pages/ConfirmEmailPage.jsx';
+import ForgotPasswordPage from './pages/ForgotPasswordPage.jsx';
+import ResetPasswordPage from './pages/ResetPasswordPage.jsx';
 import AccountPage from './pages/AccountPage.jsx';
 import RootPage from './pages/RootPage.jsx';
 import './index.css';
@@ -45,6 +47,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/" element={<RootPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/auth/confirm" element={<ConfirmEmailPage />} />
           <Route
             path="/account"

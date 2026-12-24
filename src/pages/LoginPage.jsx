@@ -5,7 +5,7 @@ import { isVerifiedUser } from '../lib/authErrors';
 import './AuthPages.css';
 
 export default function LoginPage() {
-  const { user, loading, configured, signIn, signInWithGoogle, resendConfirmation } = useAuth();
+  const { user, loading, configured, passwordRecovery, signIn, signInWithGoogle, resendConfirmation } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,6 +23,10 @@ export default function LoginPage() {
         </div>
       </div>
     );
+  }
+
+  if (passwordRecovery) {
+    return <Navigate to="/reset-password" replace />;
   }
 
   if (isVerifiedUser(user)) {
@@ -117,6 +121,9 @@ export default function LoginPage() {
         <button className="auth-google" type="button" onClick={handleGoogle} disabled={submitting || !configured}>
           Continue with Google
         </button>
+        <p className="auth-switch">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </p>
         <p className="auth-switch">
           Need an account? <Link to="/signup">Create one</Link>
         </p>

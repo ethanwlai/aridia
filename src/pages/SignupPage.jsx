@@ -5,7 +5,7 @@ import { isVerifiedUser } from '../lib/authErrors';
 import './AuthPages.css';
 
 export default function SignupPage() {
-  const { user, loading, configured, signUp, signInWithGoogle, resendConfirmation } = useAuth();
+  const { user, loading, configured, passwordRecovery, signUp, signInWithGoogle, resendConfirmation } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -24,6 +24,10 @@ export default function SignupPage() {
         </div>
       </div>
     );
+  }
+
+  if (passwordRecovery) {
+    return <Navigate to="/reset-password" replace />;
   }
 
   if (isVerifiedUser(user) && !submitting && !error) {
