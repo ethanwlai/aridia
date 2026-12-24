@@ -1,8 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { clearGuestSession } from '../lib/guest';
-import { clearPendingAuth, markPendingAuth } from '../lib/items';
-import { emailRedirectTo, toAuthError } from '../lib/authErrors';
+import {
+  clearPasswordRecovery,
+  emailRedirectTo,
+  hasPasswordRecoveryFlag,
+  markPasswordRecovery,
+  passwordResetRedirectTo,
+  toAuthError,
+} from '../lib/authErrors';
 
 const AuthContext = createContext(null);
 
@@ -10,6 +16,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [passwordRecovery, setPasswordRecovery] = useState(() => hasPasswordRecoveryFlag());
 
   useEffect(() => {
     if (!supabase) {
@@ -29,7 +36,15 @@ export function AuthProvider({ children }) {
       setLoading(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        markPasswordRecovery();
+        setPasswordRecovery(true);
+      }
+      if (event === 'SIGNED_OUT') {
+        clearPasswordRecovery();
+        setPasswordRecovery(false);
+      }
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       setLoading(false);
@@ -43,30 +58,25 @@ export function AuthProvider({ children }) {
 
   const signIn = useCallback(async (email, password) => {
     if (!supabase) throw new Error('Authentication is not configured.');
-    markPendingAuth('login');
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      clearPendingAuth();
       throw toAuthError(error, 'Could not sign in.');
     }
   }, []);
 
   const signUp = useCallback(async (email, password) => {
     if (!supabase) throw new Error('Authentication is not configured.');
-    markPendingAuth('signup');
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: { emailRedirectTo: emailRedirectTo() },
     });
     if (error) {
-      clearPendingAuth();
       throw toAuthError(error, 'Could not create an account.');
     }
     if (data?.session) {
       await supabase.auth.signOut({ scope: 'global' });
       clearGuestSession();
-      clearPendingAuth();
       const configError = new Error(
         'Email confirmation is turned off for this project. Turn Confirm email on in the Supabase dashboard, then create the account again.',
       );
@@ -88,40 +98,67 @@ export function AuthProvider({ children }) {
 
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Authentication is not configured.');
-    markPendingAuth('oauth');
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/` },
     });
     if (error) {
-      clearPendingAuth();
       throw error;
     }
   }, []);
 
+  const requestPasswordReset = useCallback(async (email) => {
+    if (!supabase) throw new Error('Authentication is not configured.');
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: passwordResetRedirectTo(),
+    });
+    if (error) throw toAuthError(error, 'Could not send a reset email.');
+  }, []);
+
+  const updatePassword = useCallback(async (password) => {
+    if (!supabase) throw new Error('Authentication is not configured.');
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw toAuthError(error, 'Could not update the password.');
+  }, []);
+
+  const beginPasswordRecovery = useCallback(() => {
+    markPasswordRecovery();
+    setPasswordRecovery(true);
+  }, []);
+
+  const cancelPasswordRecovery = useCallback(() => {
+    clearPasswordRecovery();
+    setPasswordRecovery(false);
+  }, []);
+
   const signOut = useCallback(async () => {
+    clearPasswordRecovery();
+    setPasswordRecovery(false);
     if (!supabase) {
       clearGuestSession();
-      clearPendingAuth();
       return;
     }
     const { error } = await supabase.auth.signOut({ scope: 'global' });
     if (error) throw error;
     clearGuestSession();
-    clearPendingAuth();
   }, []);
 
   const value = useMemo(() => ({
     user,
     session,
     loading,
+    passwordRecovery,
     configured: isSupabaseConfigured,
     signIn,
     signUp,
     resendConfirmation,
     signInWithGoogle,
+    requestPasswordReset,
+    updatePassword,
+    beginPasswordRecovery,
+    cancelPasswordRecovery,
     signOut,
-  }), [user, session, loading, signIn, signUp, resendConfirmation, signInWithGoogle, signOut]);
+  }), [user, session, loading, passwordRecovery, signIn, signUp, resendConfirmation, signInWithGoogle, requestPasswordReset, updatePassword, beginPasswordRecovery, cancelPasswordRecovery, signOut]);
 
   return (
     <AuthContext.Provider value={value}>

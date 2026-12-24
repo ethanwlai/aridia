@@ -2,20 +2,19 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { authErrorMessage, isVerifiedUser, toAuthError } from '../lib/authErrors';
+import { authErrorMessage, isVerifiedUser, readAuthCallbackParams, toAuthError } from '../lib/authErrors';
 import './AuthPages.css';
 
 const OTP_TYPES = new Set(['signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email']);
 const otpVerifications = new Map();
 
 function readConfirmParams() {
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const query = new URLSearchParams(window.location.search);
-  const type = query.get('type') || 'signup';
+  const callback = readAuthCallbackParams();
+  const type = callback.type || 'signup';
   return {
-    errorCode: hash.get('error_code') || query.get('error_code') || '',
-    errorDescription: hash.get('error_description') || query.get('error_description') || '',
-    tokenHash: query.get('token_hash') || '',
+    errorCode: callback.errorCode,
+    errorDescription: callback.errorDescription,
+    tokenHash: callback.tokenHash,
     type: OTP_TYPES.has(type) ? type : 'signup',
   };
 }
@@ -58,6 +57,12 @@ export default function ConfirmEmailPage() {
   const [resending, setResending] = useState(false);
 
   useEffect(() => {
+    if (params.type !== 'recovery') return;
+    window.location.replace(`/reset-password${window.location.search}${window.location.hash}`);
+  }, [params.type]);
+
+  useEffect(() => {
+    if (params.type === 'recovery') return undefined;
     if (!params.tokenHash) return undefined;
     if (!supabase) {
       setError('Authentication is not configured.');
@@ -80,6 +85,7 @@ export default function ConfirmEmailPage() {
   }, [params.tokenHash, params.type]);
 
   useEffect(() => {
+    if (params.type === 'recovery') return;
     if (loading || phase === 'error') return;
     if (isVerifiedUser(user)) {
       navigate('/', { replace: true });
@@ -90,7 +96,17 @@ export default function ConfirmEmailPage() {
       setError('This confirmation link is invalid. Resend the verification email and try again.');
       setPhase('error');
     }
-  }, [loading, user, phase, params.tokenHash, params.errorCode, params.errorDescription, navigate]);
+  }, [loading, user, phase, params.tokenHash, params.type, params.errorCode, params.errorDescription, navigate]);
+
+  if (params.type === 'recovery') {
+    return (
+      <div className="auth-page">
+        <div className="auth-card">
+          <p className="auth-muted">Opening password reset…</p>
+        </div>
+      </div>
+    );
+  }
 
   const handleResend = async (event) => {
     event.preventDefault();

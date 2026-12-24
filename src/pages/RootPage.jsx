@@ -1,14 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
 import App from '../App';
 import { useAuth } from '../context/AuthContext';
-import { isVerifiedUser } from '../lib/authErrors';
+import { isRecoveryCallback, isVerifiedUser, readAuthCallbackParams } from '../lib/authErrors';
 import { isGuestSession, setGuestSession, SHOW_LANDING_EVENT } from '../lib/guest';
 import LandingPage from './LandingPage';
 
+function recoveryResetHref() {
+  if (typeof window === 'undefined') return '';
+  const params = readAuthCallbackParams();
+  if (!isRecoveryCallback(params) && params.type !== 'recovery') return '';
+  return `/reset-password${window.location.search}${window.location.hash}`;
+}
+
 export default function RootPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, passwordRecovery } = useAuth();
   const [guest, setGuest] = useState(isGuestSession);
   const [forceLanding, setForceLanding] = useState(false);
+  const recoveryHref = recoveryResetHref();
+
+  useEffect(() => {
+    if (recoveryHref) {
+      window.location.replace(recoveryHref);
+      return;
+    }
+    if (passwordRecovery) window.location.replace('/reset-password');
+  }, [recoveryHref, passwordRecovery]);
 
   useEffect(() => {
     const onShowLanding = () => {
@@ -29,7 +45,7 @@ export default function RootPage() {
     setForceLanding(false);
   }, []);
 
-  if (loading) {
+  if (loading || recoveryHref || passwordRecovery) {
     return (
       <div className="auth-page">
         <div className="auth-card">
