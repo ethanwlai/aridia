@@ -1539,6 +1539,10 @@ html.pointer-coarse .calendar-grid--condensed .task-actions-dropdown-trigger {
   display: flex !important;
 }
 
+html.pointer-coarse .calendar-grid--condensed .task-action-buttons {
+  display: none !important;
+}
+
 @media (hover: none) {
   .calendar-time-block.is-selected .task-delete-btn,
   .calendar-time-block.is-selected .task-complete-btn,
@@ -1554,6 +1558,14 @@ html.layout-drawer .day-agenda-icon-btn,
 html.layout-drawer .task-actions-dropdown-trigger {
   min-width: 44px;
   min-height: 44px;
+}
+
+html.layout-drawer .day-time-block .task-actions-dropdown-trigger,
+html.layout-drawer .calendar-time-block .task-actions-dropdown-trigger {
+  min-width: 14px;
+  min-height: 14px;
+  width: 14px;
+  height: 14px;
 }
 
 .day-detail-panel--sheet {
