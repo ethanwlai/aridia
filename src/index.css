@@ -589,6 +589,26 @@ html.layout-compact .frame-box {
   border: none;
 }
 
+/* Desktop pills collapse one by one; CalendarHeader drives their size and spacing. */
+.calendar-controls--desktop {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  gap: 0;
+  z-index: 10;
+}
+
+.calendar-controls--desktop button {
+  flex: none;
+  min-width: 0;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.calendar-controls--desktop button[aria-hidden='true'] {
+  pointer-events: none;
+}
+
 .calendar-search {
   padding: 0.4rem 0.6rem;
   border-radius: 6px;
