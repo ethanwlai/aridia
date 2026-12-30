@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import aridiaLogo from '../assets/aridia-logo.png';
 import { requestShowLanding } from '../lib/guest';
 import AccountMenu from './AccountMenu';
@@ -14,7 +14,53 @@ const LOGO_BUTTON_GAP = 12;
 const HIDDEN_LOGO_LEFT_INSET = 12;
 const TASKS_CHIP_NUDGE = 20; // Extra offset so the desktop Tasks chip sits further right of the logo
 const SEARCH_BAR_RIGHT_OFFSET = 24;
+const MAX_SEARCH_WIDTH = 240;
+const MIN_SEARCH_WIDTH = 100;
+const CHIP_GAP = 8;
+const MIN_CHIP_INSET = 16; // Clears the dashboard drag handle
+const PILL_WIDTH = 70;
+const PILL_GAP = 8;
+const PILL_EDGE_INSET = 12;
+const PILL_RESTORE_BUFFER = 8; // Extra room needed before a hidden pill returns
+const PILL_ANIM_MS = 150;
 // ═══════════════════════════════════════════════════════════════
+
+const VIEW_BUTTONS = [
+  { key: 'day', label: 'Day', disabled: false },
+  { key: 'week', label: 'Week', disabled: false },
+  { key: 'month', label: 'Month', disabled: false },
+  { key: 'year', label: 'Year', disabled: false }
+];
+
+const pillGroupWidth = (count) => count * PILL_WIDTH + Math.max(0, (count - 1) * PILL_GAP);
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+// Center the pills over the calendar, kept inside the free span of the header.
+const placePills = (width, { center, minLeft, maxRight }) => clamp(center - width / 2, minLeft, maxRight - width);
+
+// Drop the end pill farthest from the selection until `count` pills remain.
+function defaultPillStart(count, selected) {
+  let start = 0;
+  for (let n = VIEW_BUTTONS.length; n > count; n -= 1) {
+    const leftDistance = selected - start;
+    const rightDistance = start + n - 1 - selected;
+    if (leftDistance >= rightDistance) start += 1;
+  }
+  return start;
+}
+
+function fitPillRun(prev, count, selected) {
+  const prevEnd = prev.start + prev.count;
+  let start = defaultPillStart(count, selected);
+  if (selected >= prev.start && selected < prevEnd) {
+    // Keep the run steady when a visible pill is chosen, and grow or shrink from it.
+    if (count === prev.count) start = prev.start;
+    else if (count < prev.count) start = clamp(start, prev.start, prevEnd - count);
+    else start = clamp(start, prevEnd - count, prev.start);
+  }
+  return { start, count };
+}
 
 function TasksGlyph({ size = 18 }) {
   return (
@@ -44,8 +90,7 @@ const CalendarHeader = ({
   drawerOpen = false,
   tasksDoorOpen = false,
 }) => {
-  const [visibleButtons, setVisibleButtons] = useState(4); // Start with all 4 buttons visible
-  const [buttonStartIndex, setButtonStartIndex] = useState(0); // Start index for visible buttons
+  const [pillRun, setPillRun] = useState({ start: 0, count: VIEW_BUTTONS.length });
   const [searchQuery, setSearchQuery] = useState('');
   const [showDropdown, setShowDropdown] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
@@ -53,13 +98,6 @@ const CalendarHeader = ({
   const [recentSearches, setRecentSearches] = useState([]);
   const [popularSearches, setPopularSearches] = useState({});
   const [showNoResults, setShowNoResults] = useState(false);
-  const [buttonPosition, setButtonPosition] = useState({ left: '50%', transform: 'translateX(-50%)' });
-  const [searchBarPosition, setSearchBarPosition] = useState({ 
-    right: `${SEARCH_BAR_RIGHT_OFFSET}px`, 
-    left: 'auto',
-    top: '50%',
-    transform: 'translateY(-50%)'
-  });
   const [searchBarWidth, setSearchBarWidth] = useState(240); // Track search bar width for dropdown
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [logoVisible, setLogoVisible] = useState(true);
@@ -73,9 +111,10 @@ const CalendarHeader = ({
   const logoRef = useRef(null);
   const tasksChipRef = useRef(null);
   const tasksChipLayoutRef = useRef({ left: 168, hidden: false });
-  const lastVisibleButtonsRef = useRef(4);
-  const appliedLayoutRef = useRef({ numButtons: 4, startIndex: 0 });
-  const lastButtonPositionRef = useRef({ left: '50%', transform: 'translateX(-50%)' });
+  const pillRunRef = useRef(pillRun);
+  const controlsRef = useRef(null);
+  const viewModeRef = useRef(viewMode);
+  const checkSpaceRef = useRef(null);
 
 
   // Load recent searches from localStorage
@@ -309,273 +348,238 @@ const CalendarHeader = ({
     if (onSearch) onSearch(null);
   };
 
-  // Check available space and adjust visible buttons and search bar width
-  useEffect(() => {
+  useLayoutEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
+
+  // Fit the view pills and search bar into the desktop header.
+  useLayoutEffect(() => {
     if (compactChrome) return undefined;
-    lastVisibleButtonsRef.current = 4;
-    let lastHeaderWidth = 0; // Track the last header width to detect changes
-    
+    const header = headerRef.current;
+    const controls = controlsRef.current;
+    const searchBox = searchContainerRef.current;
+    const searchInput = searchInputRef.current;
+    if (!header || !controls || !searchBox || !searchInput) return undefined;
+
+    const pills = Array.from(controls.children);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const motion = {
+      progress: VIEW_BUTTONS.map(() => 1),
+      to: VIEW_BUTTONS.map(() => 1),
+      lastStep: 0,
+      frame: 0,
+      bounds: null,
+      ready: false,
+    };
+    let searchHidden = false;
+
+    // If the header shrinks faster than pills collapse, squeeze the leaving
+    // pills so the row always fits in the free span.
+    const squeezeLeavingPills = () => {
+      const { progress, to, bounds } = motion;
+      const unit = PILL_WIDTH + PILL_GAP;
+      const total = progress.reduce((sum, p) => sum + p, 0);
+      const excess = (total * unit - PILL_GAP - (bounds.maxRight - bounds.minLeft)) / unit;
+      if (excess <= 0) return;
+      const leaving = progress.reduce((sum, p, i) => (to[i] === 0 ? sum + p : sum), 0);
+      if (leaving <= 0) return;
+      const scale = Math.max(0, 1 - excess / leaving);
+      motion.progress = progress.map((p, i) => (to[i] === 0 ? p * scale : p));
+    };
+
+    const paintPills = () => {
+      const { bounds } = motion;
+      if (!bounds) return;
+      squeezeLeavingPills();
+      const { progress } = motion;
+      let width = 0;
+      let before = 0;
+      pills.forEach((pill, i) => {
+        const p = progress[i];
+        const gap = PILL_GAP * Math.min(p, before);
+        const pillWidth = PILL_WIDTH * p;
+        before = Math.min(1, before + p);
+        width += gap + pillWidth;
+        pill.style.width = `${pillWidth}px`;
+        pill.style.marginLeft = `${gap}px`;
+        pill.style.opacity = p >= 1 ? '' : String(clamp((p - 0.4) / 0.6, 0, 1));
+        pill.style.overflow = p < 1 ? 'hidden' : '';
+        pill.style.visibility = p <= 0 ? 'hidden' : '';
+        pill.style.borderLeftWidth = pillWidth < 2 ? '0' : '';
+        pill.style.borderRightWidth = pillWidth < 2 ? '0' : '';
+      });
+      const left = placePills(width, bounds);
+      controls.style.left = `${Math.round(left * 100) / 100}px`;
+      controls.style.width = `${width}px`;
+    };
+
+    const stepPills = (now) => {
+      const elapsed = Math.max(0, now - motion.lastStep);
+      motion.lastStep = Math.max(now, motion.lastStep);
+      // Ease out, with a floor on speed so each pill settles in about PILL_ANIM_MS.
+      const ease = 1 - Math.exp((-3 * elapsed) / PILL_ANIM_MS);
+      const minStep = (0.4 * elapsed) / PILL_ANIM_MS;
+      motion.progress = motion.progress.map((p, i) => {
+        const delta = motion.to[i] - p;
+        const step = Math.max(Math.abs(delta) * ease, minStep);
+        return step >= Math.abs(delta) ? motion.to[i] : p + Math.sign(delta) * step;
+      });
+      paintPills();
+      const moving = motion.progress.some((p, i) => p !== motion.to[i]);
+      motion.frame = moving ? requestAnimationFrame(stepPills) : 0;
+    };
+
+    const showRun = (run) => {
+      motion.to = VIEW_BUTTONS.map((_, i) => (i >= run.start && i < run.start + run.count ? 1 : 0));
+      if (!motion.ready || reducedMotion.matches) {
+        cancelAnimationFrame(motion.frame);
+        motion.frame = 0;
+        motion.progress = motion.to;
+        motion.ready = true;
+      } else if (!motion.frame && motion.progress.some((p, i) => p !== motion.to[i])) {
+        motion.lastStep = performance.now();
+        motion.frame = requestAnimationFrame(stepPills);
+      }
+      paintPills();
+    };
+
+    const findContent = () => (
+      header.parentElement?.querySelector('.calendar-grid, .day-view, .year-view, .month-view, .overview-shell')
+      || Array.from(header.parentElement?.children || []).find((child) => child !== header && child.offsetWidth > 0)
+    );
+
+    const placeChip = (left, hidden) => {
+      const rounded = Math.round(left);
+      const prev = tasksChipLayoutRef.current;
+      if (prev.left === rounded && prev.hidden === hidden) return;
+      const next = { left: rounded, hidden };
+      tasksChipLayoutRef.current = next;
+      setTasksChipLayout(next);
+    };
+
     const checkSpace = () => {
-      if (!headerRef.current) return;
-      if (headerRef.current.classList.contains('calendar-header--compact')) {
-        const input = searchInputRef.current;
-        if (input) {
-          input.style.width = '';
-          input.style.opacity = '';
-          input.style.pointerEvents = '';
-        }
-        return;
-      }
-      
-             const headerWidth = headerRef.current.offsetWidth;
-       const buttonWidth = 70; // Fixed width of each button
-       const buttonGap = 8; // Gap between buttons
-       const maxSearchBarWidth = 240; // Maximum width of search bar
-      
-      // Get calendar content element for centering (works for all view modes)
-      let calendarContent = document.querySelector('.calendar-grid, .day-view, .year-view, .month-view, .overview-shell');
-      // If still not found, try to find the parent container that holds the calendar content
-      if (!calendarContent && headerRef.current) {
-        // Find the next sibling or parent that contains the calendar content
-        const headerParent = headerRef.current.parentElement;
-        if (headerParent) {
-          // Look for the main content area (usually the next sibling after header)
-          const mainContent = headerParent.querySelector('.calendar-grid, .day-view, .year-view, .month-view, .overview-shell') || 
-                              Array.from(headerParent.children).find(child => 
-                                child !== headerRef.current && child.offsetWidth > 0
-                              );
-          if (mainContent) {
-            calendarContent = mainContent;
-          }
-        }
-      }
-      
-      // If no calendar content found, use header width as fallback (for month/year views)
-      let contentRect, gridCenterX, gridRightEdge;
-      const headerRect = headerRef.current.getBoundingClientRect();
-      
-      if (calendarContent) {
-        contentRect = calendarContent.getBoundingClientRect();
-        // Calculate calendar content center relative to header
-        gridCenterX = contentRect.left + contentRect.width / 2 - headerRect.left;
-        // Search bar is right-aligned with 24px gap from calendar content right edge
-        gridRightEdge = contentRect.right - headerRect.left;
-      } else {
-        // Fallback: use header width for month/year views or when content not found
-        // Center buttons in the header, search bar on the right
-        gridCenterX = headerWidth / 2;
-        gridRightEdge = headerWidth;
-      }
-      const searchBarRightOffset = SEARCH_BAR_RIGHT_OFFSET; // 24px gap from calendar grid right edge
-      // searchBarRightPosition is the right edge position relative to header left edge
-      const searchBarRightPosition = gridRightEdge - searchBarRightOffset;
-      
-      // Calculate buttons first (they're centered, so they'll naturally fit or hide)
-      // Buttons are centered at gridCenterX
-      // Priority: Always keep the selected button visible
-      const groupWidthFor = (numButtons) => (
-        numButtons * buttonWidth + Math.max(0, (numButtons - 1) * buttonGap)
-      );
+      const headerRect = header.getBoundingClientRect();
+      const headerWidth = headerRect.width;
+      if (headerWidth === 0) return;
 
-      const metricsFor = (fit) => {
-        const width = groupWidthFor(fit.numButtons);
-        const left = gridCenterX - width / 2;
-        const rightmost = left + (fit.endIndex - fit.startIndex) * (buttonWidth + buttonGap) + buttonWidth;
-        return {
-          fit,
-          numButtons: fit.numButtons,
-          startIndex: fit.startIndex,
-          endIndex: fit.endIndex,
-          left,
-          center: left + width / 2,
-          rightmost,
-        };
-      };
-
-      const layoutHeader = () => {
-        const allViews = { numButtons: 4, startIndex: 0, endIndex: 3 };
-        let result = metricsFor(allViews);
-        const maxSearchBarLeftPosition = searchBarRightPosition - maxSearchBarWidth;
-        const minSearchBarLeftPosition = result.rightmost + SEARCH_BAR_GAP;
-        let searchBarLeftPosition = Math.max(maxSearchBarLeftPosition, minSearchBarLeftPosition);
-        let finalSearchBarWidth = Math.max(0, searchBarRightPosition - searchBarLeftPosition);
-        if (finalSearchBarWidth < 100) {
-          finalSearchBarWidth = 0;
-        }
-        return { ...result, finalSearchBarWidth };
-      };
-
-      const applyLayout = (layout) => {
-        lastVisibleButtonsRef.current = layout.numButtons;
-        if (
-          layout.numButtons !== appliedLayoutRef.current.numButtons ||
-          layout.startIndex !== appliedLayoutRef.current.startIndex
-        ) {
-          appliedLayoutRef.current = { numButtons: layout.numButtons, startIndex: layout.startIndex };
-          setVisibleButtons(layout.numButtons);
-          setButtonStartIndex(layout.startIndex);
-        }
-        const roundedCenter = Math.round(layout.center * 100) / 100;
-        const newButtonPosition = {
-          left: `${roundedCenter}px`,
-          transform: 'translateX(-50%)',
-        };
-        if (newButtonPosition.left !== lastButtonPositionRef.current.left || newButtonPosition.transform !== lastButtonPositionRef.current.transform) {
-          setButtonPosition(newButtonPosition);
-          lastButtonPositionRef.current = newButtonPosition;
-        }
-
-        if (searchInputRef.current) {
-          searchInputRef.current.style.width = `${layout.finalSearchBarWidth}px`;
-          setSearchBarWidth(layout.finalSearchBarWidth);
-          if (layout.finalSearchBarWidth === 0) {
-            searchInputRef.current.style.opacity = '0';
-            searchInputRef.current.style.pointerEvents = 'none';
-          } else {
-            searchInputRef.current.style.opacity = '1';
-            searchInputRef.current.style.pointerEvents = 'auto';
-          }
-        }
-        if (dropdownRef.current) {
-          dropdownRef.current.style.width = `${layout.finalSearchBarWidth}px`;
-        }
-        setSearchBarPosition({
-          left: 'auto',
-          right: `${headerWidth - searchBarRightPosition}px`,
-          top: '50%',
-          transform: 'translateY(-50%)',
-        });
-      };
+      const content = findContent();
+      const contentRect = content ? content.getBoundingClientRect() : headerRect;
+      const gridCenterX = contentRect.left + contentRect.width / 2 - headerRect.left;
+      const gridRightEdge = Math.min(headerWidth, contentRect.right - headerRect.left);
+      const searchBarRightPosition = gridRightEdge - SEARCH_BAR_RIGHT_OFFSET;
 
       const logoBox = logoRef.current?.querySelector('img') || logoRef.current;
       const logoRightPx = logoBox
         ? logoBox.getBoundingClientRect().right - headerRect.left
         : LOGO_LEFT_INSET + LOGO_WIDTH;
-      const chipEl = tasksChipRef.current;
-      const chipWidth = chipEl?.offsetWidth || 0;
-      const chipGap = 8;
+      const chipWidth = tasksChipRef.current?.offsetWidth || 0;
 
-      const placeChip = (left, hidden) => {
-        const rounded = Math.round(left);
-        const prev = tasksChipLayoutRef.current;
-        if (prev.left === rounded && prev.hidden === hidden) return;
-        const next = { left: rounded, hidden };
-        tasksChipLayoutRef.current = next;
-        setTasksChipLayout(next);
-      };
-
-      const fitChip = (layout, chipLeft) => {
-        const clash = chipLeft + chipWidth + chipGap;
-        if (chipWidth === 0) {
-          applyLayout(layout);
-          return;
-        }
-        if (layout.left >= clash) {
-          placeChip(chipLeft, false);
-          applyLayout(layout);
-          return;
-        }
-        const shift = clash - layout.left;
-        const shifted = {
-          ...layout,
-          left: layout.left + shift,
-          center: layout.center + shift,
-          rightmost: layout.rightmost + shift,
-        };
-        if (shifted.rightmost > headerWidth - 8) {
-          placeChip(chipLeft, true);
-          applyLayout(layout);
-          return;
-        }
-        placeChip(chipLeft, false);
-        applyLayout(shifted);
-      };
-
-      const clashWithLogo = logoRightPx + chipGap + TASKS_CHIP_NUDGE + chipWidth + LOGO_BUTTON_GAP;
-      const withLogo = layoutHeader();
+      // The logo gives way before the full row of pills has to move.
+      const fullLeft = gridCenterX - pillGroupWidth(VIEW_BUTTONS.length) / 2;
+      const chipBesideLogo = logoRightPx + CHIP_GAP + TASKS_CHIP_NUDGE;
+      const clashWithLogo = chipBesideLogo + chipWidth + LOGO_BUTTON_GAP;
       const hideLogo = logoVisibleRef.current
-        ? withLogo.left < clashWithLogo
-        : withLogo.left < clashWithLogo + 10;
-      if (hideLogo) {
-        if (logoVisibleRef.current) {
-          logoVisibleRef.current = false;
-          setLogoVisible(false);
-        }
-        const chipLeft = HIDDEN_LOGO_LEFT_INSET + TASKS_CHIP_NUDGE;
-        fitChip(layoutHeader(), chipLeft);
-      } else {
-        if (!logoVisibleRef.current) {
-          logoVisibleRef.current = true;
-          setLogoVisible(true);
-        }
-        fitChip(withLogo, logoRightPx + chipGap + TASKS_CHIP_NUDGE);
+        ? fullLeft < clashWithLogo
+        : fullLeft < clashWithLogo + 10;
+      if (hideLogo === logoVisibleRef.current) {
+        logoVisibleRef.current = !hideLogo;
+        setLogoVisible(!hideLogo);
       }
 
-      if (headerWidth !== lastHeaderWidth) {
-        lastHeaderWidth = headerWidth;
+      const maxRight = headerWidth - PILL_EDGE_INSET;
+      let chipLeft = hideLogo ? HIDDEN_LOGO_LEFT_INSET + TASKS_CHIP_NUDGE : chipBesideLogo;
+      let chipHidden = false;
+      if (hideLogo && chipWidth > 0) {
+        const shortfall = chipLeft + chipWidth + CHIP_GAP + PILL_WIDTH - maxRight;
+        if (shortfall > 0) {
+          chipLeft = Math.max(MIN_CHIP_INSET, Math.floor(chipLeft - shortfall));
+          chipHidden = chipLeft + chipWidth + CHIP_GAP + PILL_WIDTH > maxRight;
+        }
       }
+      placeChip(chipLeft, chipHidden);
+
+      const minLeft = chipWidth > 0 && !chipHidden
+        ? Math.round(chipLeft) + chipWidth + CHIP_GAP
+        : PILL_EDGE_INSET;
+      const available = maxRight - minLeft;
+
+      const prev = pillRunRef.current;
+      let count = VIEW_BUTTONS.length;
+      while (count > 1) {
+        const buffer = motion.ready && count > prev.count ? PILL_RESTORE_BUFFER : 0;
+        if (pillGroupWidth(count) + buffer <= available) break;
+        count -= 1;
+      }
+
+      const selected = Math.max(0, VIEW_BUTTONS.findIndex((button) => button.key === viewModeRef.current));
+      const run = fitPillRun(prev, count, selected);
+      if (run.start !== prev.start || run.count !== prev.count) {
+        pillRunRef.current = run;
+        setPillRun(run);
+        const focused = pills.indexOf(document.activeElement);
+        if (focused >= 0 && (focused < run.start || focused >= run.start + run.count)) {
+          pills[selected].style.visibility = '';
+          pills[selected].inert = false;
+          pills[selected].focus({ preventScroll: true });
+        }
+      }
+
+      motion.bounds = { center: gridCenterX, minLeft, maxRight };
+      showRun(run);
+
+      const groupWidth = pillGroupWidth(run.count);
+      const groupRight = placePills(groupWidth, motion.bounds) + groupWidth;
+      let searchWidth = Math.min(MAX_SEARCH_WIDTH, searchBarRightPosition - (groupRight + SEARCH_BAR_GAP));
+      if (searchWidth < MIN_SEARCH_WIDTH) searchWidth = 0;
+
+      const hideSearch = searchWidth === 0;
+      searchBox.style.right = `${headerWidth - searchBarRightPosition}px`;
+      searchBox.style.visibility = hideSearch ? 'hidden' : '';
+      searchBox.style.pointerEvents = hideSearch ? 'none' : '';
+      if (!hideSearch) searchInput.style.width = `${searchWidth}px`;
+      if (hideSearch && !searchHidden) {
+        setShowDropdown(false);
+        setSelectedIndex(-1);
+      }
+      searchHidden = hideSearch;
+      setSearchBarWidth(searchWidth);
     };
 
+    checkSpaceRef.current = checkSpace;
     checkSpace();
-    
-    // Listen for window resize
-    window.addEventListener('resize', checkSpace);
-    
-    // Listen for header element size changes (for dashboard dragging)
-    let headerResizeObserver;
-    if (headerRef.current) {
-      headerResizeObserver = new ResizeObserver(() => {
-        // Use requestAnimationFrame for smoother updates during dashboard dragging
-        requestAnimationFrame(checkSpace);
-      });
-      headerResizeObserver.observe(headerRef.current);
-    }
-    
-    // Also observe calendar content element (calendar-grid or day-view) for responsive updates
-    // This is crucial because when dashboard opens, the calendar content shrinks, not the header
-    let contentResizeObserver;
-    const observeCalendarContent = () => {
-      // Try to find calendar content element
-      let calendarContent = document.querySelector('.calendar-grid, .day-view, .year-view, .month-view, .overview-shell');
-      
-      if (calendarContent && contentResizeObserver) {
-        // Disconnect old observer if content changed
-        contentResizeObserver.disconnect();
-      }
-      
-      if (calendarContent) {
-        contentResizeObserver = new ResizeObserver(() => {
-          // Use requestAnimationFrame for smoother updates during dashboard dragging
-          requestAnimationFrame(checkSpace);
-        });
-        contentResizeObserver.observe(calendarContent);
-      }
-    };
-    
-    // Initial observation
-    observeCalendarContent();
 
-    const contentParent = headerRef.current?.parentElement;
-    const contentObserver = contentParent
-      ? new MutationObserver(() => observeCalendarContent())
-      : null;
-    contentObserver?.observe(contentParent, { childList: true });
-    
-    // Initial width setup
-    const initialCheck = setTimeout(checkSpace, 0);
-    
-    return () => {
-      clearTimeout(initialCheck);
-      window.removeEventListener('resize', checkSpace);
-      if (headerResizeObserver) {
-        headerResizeObserver.disconnect();
-      }
-      if (contentResizeObserver) {
-        contentResizeObserver.disconnect();
-      }
-      contentObserver?.disconnect();
+    window.addEventListener('resize', checkSpace);
+    const resizeObserver = new ResizeObserver(checkSpace);
+    resizeObserver.observe(header);
+    if (tasksChipRef.current) resizeObserver.observe(tasksChipRef.current);
+    if (logoRef.current) resizeObserver.observe(logoRef.current);
+
+    let observedContent = null;
+    const observeContent = () => {
+      const content = findContent();
+      if (content === observedContent) return;
+      if (observedContent) resizeObserver.unobserve(observedContent);
+      observedContent = content;
+      if (content) resizeObserver.observe(content);
+      checkSpace();
     };
-  }, [viewMode, sidebarWidth, dashboardFullyOpen, compactChrome]);
+    observeContent();
+
+    const contentObserver = new MutationObserver(observeContent);
+    if (header.parentElement) contentObserver.observe(header.parentElement, { childList: true });
+
+    return () => {
+      checkSpaceRef.current = null;
+      cancelAnimationFrame(motion.frame);
+      window.removeEventListener('resize', checkSpace);
+      resizeObserver.disconnect();
+      contentObserver.disconnect();
+    };
+  }, [compactChrome]);
+
+  useLayoutEffect(() => {
+    checkSpaceRef.current?.();
+  }, [viewMode, sidebarWidth, dashboardFullyOpen]);
 
   // Sync dropdown width with search bar width. On phones the dropdown
   // matches the search slot in CSS, and a leftover pixel width can spill.
@@ -615,16 +619,9 @@ const CalendarHeader = ({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [isCompact, searchExpanded]);
 
-  const buttons = [
-    { key: 'day', label: 'Day', disabled: false },
-    { key: 'week', label: 'Week', disabled: false },
-    { key: 'month', label: 'Month', disabled: false },
-    { key: 'year', label: 'Year', disabled: false }
-  ];
+  const buttons = VIEW_BUTTONS;
+  const searchHidden = searchBarWidth === 0;
 
-  // Calculate the width of the button container based on visible buttons
-  const buttonContainerWidth = visibleButtons * 70 + Math.max(0, (visibleButtons - 1) * 8); // Fixed button width + gaps
-  
   const searchDropdown = showDropdown && (suggestions.length > 0 || searchQuery.trim() === '') && (
           <div
             ref={dropdownRef}
@@ -846,44 +843,38 @@ const CalendarHeader = ({
         <TasksGlyph size={15} />
         <span>Tasks</span>
       </button>
-      {/* Button container - positioned absolutely to center over calendar grid */}
-      {visibleButtons > 0 && (
-        <div 
-          className="calendar-controls"
-          style={{
-            position: 'absolute',
-            ...buttonPosition,
-            width: `${buttonContainerWidth}px`,
-            display: 'flex',
-            justifyContent: 'center',
-            zIndex: 10,
-            transition: 'left 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
-          }}
-        >
-          {buttons.slice(buttonStartIndex, buttonStartIndex + visibleButtons).map((button) => (
+      {/* Position and pill widths are set by the layout effect above. */}
+      <div key="desktop-controls" ref={controlsRef} className="calendar-controls calendar-controls--desktop">
+        {buttons.map((button, index) => {
+          const hidden = index < pillRun.start || index >= pillRun.start + pillRun.count;
+          return (
             <button
               key={button.key}
               className={viewMode === button.key ? 'active' : ''}
-              onClick={() => !button.disabled && setViewMode(button.key)}
+              onClick={() => !button.disabled && !hidden && setViewMode(button.key)}
               disabled={button.disabled}
+              aria-hidden={hidden || undefined}
+              tabIndex={hidden ? -1 : undefined}
+              inert={hidden}
               style={button.key === 'year' ? { borderTopRightRadius: '8px', borderBottomRightRadius: '8px' } : {}}
             >
               {button.label}
             </button>
-          ))}
-        </div>
-      )}
+          );
+        })}
+      </div>
 
       {/* Search bar container - positioned dynamically based on available space */}
       <div 
+        key="desktop-search"
         ref={searchContainerRef}
         style={{ 
           position: 'absolute',
-          ...searchBarPosition,
+          top: '50%',
+          transform: 'translateY(-50%)',
           display: 'flex', 
           alignItems: 'center',
           justifyContent: 'flex-end',
-          transition: 'left 0.05s ease-out, right 0.05s ease-out, transform 0.05s ease-out',
           zIndex: 10001
         }}
       >
@@ -899,7 +890,7 @@ const CalendarHeader = ({
           onKeyDown={handleKeyDown}
           style={{
             width: '240px', // Default width, will be updated by checkSpace function
-            transition: 'width 0.05s ease-out',
+            transition: 'none',
             minWidth: '100px',
             maxWidth: '240px',
             borderTopLeftRadius: '6px',
@@ -907,7 +898,7 @@ const CalendarHeader = ({
           }}
         />
         
-        {showNoResults && (
+        {showNoResults && !searchHidden && (
           <span
             style={{
               position: 'absolute',
@@ -924,7 +915,7 @@ const CalendarHeader = ({
           </span>
         )}
         
-        {searchQuery && (
+        {searchQuery && !searchHidden && (
           <button
             onClick={handleClearSearch}
             style={{
@@ -951,7 +942,7 @@ const CalendarHeader = ({
         )}
 
 
-        {searchDropdown}
+        {!searchHidden && searchDropdown}
       </div>
     </div>
   );
