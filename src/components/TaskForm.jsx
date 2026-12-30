@@ -963,7 +963,7 @@ function TaskTypeDropdown({ value, onChange, ui, isDay }) {
       <button
         type="button"
         ref={triggerRef}
-        className={`taskform-type-trigger${open ? ' is-open' : ''}`}
+        className={`taskform-type-trigger${isDay ? '' : ' taskform-type-trigger--text'}${open ? ' is-open' : ''}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((next) => !next)}
@@ -974,16 +974,20 @@ function TaskTypeDropdown({ value, onChange, ui, isDay }) {
           border: `1px solid ${ui.inputBorder}`,
         }}
       >
-        <span
-          className="taskform-type-chip"
-          style={{
-            background: `${TASK_TYPE_COLORS[value]}22`,
-            color: taskTypeTextColor(value),
-          }}
-        >
-          <span className="taskform-type-dot" style={{ background: TASK_TYPE_COLORS[value] }} />
-          <span className="taskform-type-chip-label">{value}</span>
-        </span>
+        {isDay ? (
+          <span
+            className="taskform-type-chip"
+            style={{
+              background: `${TASK_TYPE_COLORS[value]}22`,
+              color: taskTypeTextColor(value),
+            }}
+          >
+            <span className="taskform-type-dot" style={{ background: TASK_TYPE_COLORS[value] }} />
+            <span className="taskform-type-chip-label">{value}</span>
+          </span>
+        ) : (
+          <span className="taskform-type-value">{value}</span>
+        )}
         <svg className="taskform-type-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <polyline points="6 9 12 15 18 9" />
         </svg>
@@ -991,7 +995,7 @@ function TaskTypeDropdown({ value, onChange, ui, isDay }) {
       {open && ReactDOM.createPortal(
         <div
           ref={menuRef}
-          className="taskform-type-menu"
+          className={`taskform-type-menu${isDay ? '' : ' taskform-type-menu--text'}`}
           role="listbox"
           aria-label={isDay ? 'Type' : 'Task or event type'}
           style={menuStyle ? menuStyle : { position: 'fixed', top: 0, left: 0, visibility: 'hidden' }}
@@ -1004,17 +1008,19 @@ function TaskTypeDropdown({ value, onChange, ui, isDay }) {
                 type="button"
                 role="option"
                 aria-selected={selected}
-                className={`taskform-type-option${selected ? ' is-selected' : ''}`}
-                style={{
+                className={`taskform-type-option${isDay ? '' : ' taskform-type-option--text'}${selected ? ' is-selected' : ''}`}
+                style={isDay ? {
                   background: `${TASK_TYPE_COLORS[type]}22`,
                   color: taskTypeTextColor(type),
-                }}
+                } : undefined}
                 onClick={() => {
                   onChange(type);
                   setOpen(false);
                 }}
               >
-                <span className="taskform-type-dot" style={{ background: TASK_TYPE_COLORS[type] }} />
+                {isDay && (
+                  <span className="taskform-type-dot" style={{ background: TASK_TYPE_COLORS[type] }} />
+                )}
                 {type}
               </button>
             );

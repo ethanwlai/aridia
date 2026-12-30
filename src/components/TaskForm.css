@@ -564,6 +564,57 @@ label, div, span, button, select {
   padding: clamp(0.35rem, 1vh, 0.45rem) clamp(0.5rem, 1.5%, 0.75rem);
 }
 
+.taskform-type-trigger--text {
+  min-height: 0;
+  padding: 0.875rem;
+  border-radius: 8px;
+}
+
+.taskform-type-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.taskform-type-menu--text {
+  gap: 0;
+  padding: 0.25rem 0;
+  border-radius: 8px;
+  background: #2e0066;
+  border: 1px solid #a084e8;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.taskform-type-option--text {
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0.55rem 0.875rem;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.taskform-type-option--text:hover,
+.taskform-type-option--text:focus,
+.taskform-type-option--text:focus-visible {
+  background: rgba(160, 132, 232, 0.22);
+  filter: none;
+}
+
+.taskform-type-option--text.is-selected {
+  background: rgba(108, 99, 255, 0.35);
+  box-shadow: none;
+}
+
 .taskform-level-slider::-webkit-slider-thumb {
   background: #6c63ff;
 }
