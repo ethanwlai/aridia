@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { authErrorMessage, isVerifiedUser, readAuthCallbackParams, toAuthError } from '../lib/authErrors';
+import { AUTH_UNAVAILABLE, authErrorMessage, isVerifiedUser, openedFromAppEmail, readAuthCallbackParams, toAuthError } from '../lib/authErrors';
 import './AuthPages.css';
 
 const OTP_TYPES = new Set(['signup', 'invite', 'magiclink', 'recovery', 'email_change', 'email']);
@@ -16,6 +16,7 @@ function readConfirmParams() {
     errorDescription: callback.errorDescription,
     tokenHash: callback.tokenHash,
     type: OTP_TYPES.has(type) ? type : 'signup',
+    code: callback.code,
   };
 }
 
@@ -43,6 +44,7 @@ export default function ConfirmEmailPage() {
   const { user, loading, resendConfirmation } = useAuth();
   const navigate = useNavigate();
   const [params] = useState(readConfirmParams);
+  const [fromApp] = useState(openedFromAppEmail);
   const [error, setError] = useState(() => (
     params.errorCode || params.errorDescription
       ? authErrorMessage(
@@ -65,7 +67,7 @@ export default function ConfirmEmailPage() {
     if (params.type === 'recovery') return undefined;
     if (!params.tokenHash) return undefined;
     if (!supabase) {
-      setError('Authentication is not configured.');
+      setError(AUTH_UNAVAILABLE);
       setPhase('error');
       return undefined;
     }
@@ -88,7 +90,13 @@ export default function ConfirmEmailPage() {
     if (params.type === 'recovery') return;
     if (loading || phase === 'error') return;
     if (isVerifiedUser(user)) {
-      navigate('/', { replace: true });
+      if (fromApp) setPhase('return');
+      else navigate('/', { replace: true });
+      return;
+    }
+    // Supabase already confirmed the address before redirecting with a code.
+    if (fromApp && params.code) {
+      setPhase('return');
       return;
     }
     if (params.tokenHash || params.errorCode || params.errorDescription) return;
@@ -96,7 +104,7 @@ export default function ConfirmEmailPage() {
       setError('This confirmation link is invalid. Resend the verification email and try again.');
       setPhase('error');
     }
-  }, [loading, user, phase, params.tokenHash, params.type, params.errorCode, params.errorDescription, navigate]);
+  }, [loading, user, phase, params.tokenHash, params.type, params.errorCode, params.errorDescription, params.code, fromApp, navigate]);
 
   if (params.type === 'recovery') {
     return (
@@ -114,7 +122,7 @@ export default function ConfirmEmailPage() {
     setInfo('');
     setResending(true);
     try {
-      await resendConfirmation(email.trim());
+      await resendConfirmation(email.trim(), { fromApp });
       setInfo('Confirm your email to sign in.');
     } catch (err) {
       setError(err.message || 'Could not resend the verification email.');
@@ -122,6 +130,18 @@ export default function ConfirmEmailPage() {
       setResending(false);
     }
   };
+
+  if (phase === 'return') {
+    return (
+      <div className="auth-page">
+        <div className="auth-card">
+          <h1>Email confirmed</h1>
+          <p className="auth-lead">Your account is ready. Return to the Aridia app and sign in.</p>
+          <p className="auth-switch"><Link to="/">Continue on the web instead</Link></p>
+        </div>
+      </div>
+    );
+  }
 
   const showResend = phase === 'error';
 

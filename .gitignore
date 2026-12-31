@@ -24,3 +24,13 @@ dist-ssr
 *.sln
 *.sw?
 
+# iOS signing material
+*.p8
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive
+
+# Local screenshot and build output
+store/screenshots
+supabase/.temp

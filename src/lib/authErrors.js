@@ -1,6 +1,17 @@
+import { emailLinkUrl, isNative } from './platform';
+import { isTransientError } from './network';
+
+export const MIN_PASSWORD_LENGTH = 8;
+export const PASSWORD_TOO_SHORT = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+export const EMAIL_NOT_SENT = 'We couldn\'t send the email right now. Please try again later.';
+export const AUTH_UNAVAILABLE = import.meta.env.DEV
+  ? 'Authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.'
+  : 'Sign-in is unavailable right now. Please try again later.';
+export const OFFLINE_MESSAGE = 'You appear to be offline. Check your connection and try again.';
+
 const AUTH_ERROR_MESSAGES = {
-  email_address_not_authorized:
-    'Verification email was not sent. This project is still on Supabase\'s built-in mailer, which only emails organization members. Add a custom SMTP provider in the Supabase dashboard.',
+  email_address_not_authorized: EMAIL_NOT_SENT,
+  unexpected_failure: 'Something went wrong on our side. Please try again later.',
   over_email_send_rate_limit:
     'Too many emails were sent. Wait a few minutes, then try again.',
   email_not_confirmed: 'Confirm your email to sign in.',
@@ -11,24 +22,33 @@ const AUTH_ERROR_MESSAGES = {
   flow_state_expired: 'This reset link has expired. Request a new password reset.',
   flow_state_not_found: 'This reset link is invalid. Request a new password reset.',
   otp_disabled: 'This reset link is invalid. Request a new password reset.',
-  weak_password: 'Password must be at least 6 characters.',
+  weak_password: PASSWORD_TOO_SHORT,
   same_password: 'Choose a password you have not used for this account.',
+  invalid_credentials: 'Incorrect email or password.',
+  bad_code_verifier: 'Sign-in could not be completed. Please try again.',
+  pkce_code_verifier_not_found: 'Sign-in could not be completed. Please try again.',
 };
 
 export const RECOVERY_SESSION_KEY = 'aridia-password-recovery';
 
 export function emailRedirectTo() {
   if (typeof window === 'undefined') return '/auth/confirm';
-  return `${window.location.origin}/auth/confirm`;
+  return emailLinkUrl('/auth/confirm');
 }
 
 export function passwordResetRedirectTo() {
   if (typeof window === 'undefined') return '/reset-password';
-  return `${window.location.origin}/reset-password`;
+  return emailLinkUrl('/reset-password');
 }
 
-export function readAuthCallbackParams() {
-  if (typeof window === 'undefined') {
+/** True when an email link requested from the iOS app was opened in a web browser. */
+export function openedFromAppEmail() {
+  if (typeof window === 'undefined' || isNative()) return false;
+  return new URLSearchParams(window.location.search).get('source') === 'app';
+}
+
+export function readAuthCallbackParams(location = typeof window === 'undefined' ? null : window.location) {
+  if (!location) {
     return {
       type: '',
       error: '',
@@ -38,8 +58,8 @@ export function readAuthCallbackParams() {
       code: '',
     };
   }
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const query = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const query = new URLSearchParams(location.search);
   return {
     type: hash.get('type') || query.get('type') || '',
     error: hash.get('error') || query.get('error') || '',
@@ -88,7 +108,12 @@ export function hasPasswordRecoveryFlag() {
 
 export function authErrorMessage(error, fallback = 'Something went wrong.') {
   const code = error?.code || '';
+  if (code === 'weak_password' && error?.reasons?.some?.((r) => r !== 'length')) {
+    return 'Choose a stronger password.';
+  }
   if (AUTH_ERROR_MESSAGES[code]) return AUTH_ERROR_MESSAGES[code];
+  if (error && !code && isTransientError(error)) return OFFLINE_MESSAGE;
+  if (/error sending .*email/i.test(error?.message || '')) return EMAIL_NOT_SENT;
   return error?.message || fallback;
 }
 
@@ -102,6 +127,13 @@ export function toAuthError(error, fallback) {
 export function isVerifiedUser(user) {
   if (!user) return false;
   if (user.email_confirmed_at) return true;
-  const provider = user.app_metadata?.provider || user.identities?.[0]?.provider;
+  const provider = user.app_metadata?.provider || user?.identities?.[0]?.provider;
   return Boolean(provider && provider !== 'email');
+}
+
+export function hasAppleIdentity(user) {
+  if (!user) return false;
+  return user.app_metadata?.provider === 'apple'
+    || Boolean(user.app_metadata?.providers?.includes?.('apple'))
+    || Boolean(user.identities?.some?.((identity) => identity.provider === 'apple'));
 }

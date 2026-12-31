@@ -339,6 +339,140 @@ export function isItemScheduled(item) {
   return Boolean(item?.deadline && item.startTime && item.endTime);
 }
 
+function hmDurationMinutes(item) {
+  const [sh, sm] = String(item?.startTime || '').split(':').map(Number);
+  const [eh, em] = String(item?.endTime || '').split(':').map(Number);
+  return (eh * 60 + em) - (sh * 60 + sm);
+}
+
+function weekBlockSortDuration(block) {
+  if (block?._group) {
+    let min = Infinity;
+    for (const task of block.tasks) {
+      min = Math.min(min, hmDurationMinutes(task));
+    }
+    return min;
+  }
+  return hmDurationMinutes(block);
+}
+
+/**
+ * Place scheduled tasks onto the visible week columns.
+ * Parses each item once and skips dates outside the visible window.
+ */
+export function collectVisibleWeekBlocks(tasks = [], visibleDays = []) {
+  const tasksByDay = visibleDays.map(() => []);
+  if (!visibleDays.length) return tasksByDay;
+
+  const dayTimes = visibleDays.map((day) => day.getTime());
+  const firstTime = dayTimes[0];
+  const lastTime = dayTimes[dayTimes.length - 1];
+
+  for (let idx = 0; idx < tasks.length; idx += 1) {
+    const task = tasks[idx];
+    if (!task.deadline || !task.startTime || !task.endTime) continue;
+
+    const startTime = task.startTime;
+    const endTime = task.endTime;
+    const [startYear, startMonth, startDay] = task.deadline.split('-').map(Number);
+    const startDate = new Date(startYear, startMonth - 1, startDay);
+    const startMs = startDate.getTime();
+    const [startHour, startMinute] = startTime.split(':').map(Number);
+    let [endHour, endMinute] = endTime.split(':').map(Number);
+    let endDate = new Date(startDate);
+    if (task.endDeadline) {
+      const [endYear, endMonth, endDay] = task.endDeadline.split('-').map(Number);
+      endDate = new Date(endYear, endMonth - 1, endDay);
+    } else if (endHour < startHour || (endHour === startHour && endMinute <= startMinute)) {
+      endDate.setDate(endDate.getDate() + 1);
+    }
+    const endMs = endDate.getTime();
+    if (endMs < firstTime || startMs > lastTime) continue;
+
+    for (let dayIdx = 0; dayIdx < visibleDays.length; dayIdx += 1) {
+      const dayMs = dayTimes[dayIdx];
+      if (dayMs < startMs || dayMs > endMs) continue;
+
+      const dayObj = visibleDays[dayIdx];
+      let blockStartHour = 0;
+      let blockStartMinute = 0;
+      let blockEndHour = 23;
+      let blockEndMinute = 59;
+      if (dayMs === startMs) {
+        blockStartHour = startHour;
+        blockStartMinute = startMinute;
+      }
+      if (dayMs === endMs) {
+        blockEndHour = endHour;
+        blockEndMinute = endMinute;
+      }
+      if (dayMs === startMs && dayMs !== endMs) {
+        blockEndHour = 23;
+        blockEndMinute = 59;
+      }
+      if (dayMs === endMs && dayMs !== startMs) {
+        blockStartHour = 0;
+        blockStartMinute = 0;
+      }
+      if (dayMs !== startMs && dayMs !== endMs) {
+        blockStartHour = 0;
+        blockStartMinute = 0;
+        blockEndHour = 23;
+        blockEndMinute = 59;
+      }
+      tasksByDay[dayIdx].push({
+        ...task,
+        startTime,
+        endTime,
+        _originalIdx: idx,
+        _multiDay: true,
+        _blockStartHour: blockStartHour,
+        _blockStartMinute: blockStartMinute,
+        _blockEndHour: blockEndHour,
+        _blockEndMinute: blockEndMinute,
+        _blockDayObj: dayObj,
+        _blockStartDate: startDate,
+        _blockEndDate: endDate,
+        _blockShowTime: `${startTime} - ${endTime}`,
+      });
+    }
+  }
+  return tasksByDay;
+}
+
+/** Group same-time week blocks and sort longest-first, matching the week grid. */
+export function groupWeekDayBlocks(dayTasks = [], dayIdx) {
+  const groups = {};
+  for (const task of dayTasks) {
+    const key = `${task.startTime}|${task.endTime}`;
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(task);
+  }
+  const blocks = [];
+  for (const group of Object.values(groups)) {
+    if (group.length === 1) {
+      blocks.push(group[0]);
+    } else {
+      const allSameTime = group.every((t) => t.startTime === group[0].startTime && t.endTime === group[0].endTime);
+      if (allSameTime) {
+        blocks.push({
+          _group: true,
+          tasks: group,
+          startTime: group[0].startTime,
+          endTime: group[0].endTime,
+          taskType: group[0].taskType,
+          dayIdx,
+          _originalIdx: group[0]._originalIdx,
+        });
+      } else {
+        for (const task of group) blocks.push(task);
+      }
+    }
+  }
+  blocks.sort((a, b) => weekBlockSortDuration(b) - weekBlockSortDuration(a));
+  return blocks;
+}
+
 /** CSS selector for a task id on calendar blocks, including grouped week blocks. */
 export function highlightedTaskSelector(id, attribute = 'data-task-id') {
   const raw = String(id ?? '').split(':')[0];

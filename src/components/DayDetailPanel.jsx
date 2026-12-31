@@ -12,6 +12,7 @@ import {
   scrollHighlightedIntoView,
   toggleCalendarHighlight,
 } from '../utils/calendarItems';
+import { useSwipeDismiss } from '../hooks/useSwipe';
 import './OverviewViews.css';
 
 export default function DayDetailPanel({
@@ -64,10 +65,13 @@ export default function DayDetailPanel({
     };
   }, [onClose]);
 
+  useSwipeDismiss(panelRef, { enabled: asSheet && Boolean(date), onDismiss: onClose });
+
   if (!date) return null;
 
   return (
     <aside ref={panelRef} className={`day-detail-panel${asSheet ? ' day-detail-panel--sheet' : ''}`}>
+      {asSheet && <div className="sheet-grabber" aria-hidden="true" />}
       <div className="day-detail-header">
         <div>
           <h2 className="day-detail-heading">{format(date, 'EEEE')}</h2>

@@ -139,7 +139,7 @@ const formatTime = (date, mode = '24') => {
 };
 
 // --- BEGIN: Working CircularTimePicker ---
-const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePickerTarget, onStartTimeComplete, onEndTimeComplete, automaticStartTime, automaticEndTime, setAutomaticStartTime, setAutomaticEndTime }) => {
+const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePickerTarget, onStartTimeComplete, onEndTimeComplete, setAutomaticStartTime, setAutomaticEndTime }) => {
   // Helper to get current time rounded up to nearest hour
   const getCurrentTimeRoundedUp = () => {
     const now = new Date();
@@ -170,13 +170,13 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   const circleRef = useRef(null);
 
   const [position, setPosition] = useState(null);
-  const [flippedX, setFlippedX] = useState(false);
-  const [flippedY, setFlippedY] = useState(false);
+  const [, setFlippedX] = useState(false);
+  const [, setFlippedY] = useState(false);
   const pickerRef = useRef(null);
-  const [pendingHour, setPendingHour] = useState(selectedHour);
-  const [pendingMinute, setPendingMinute] = useState(selectedMinute);
+  const [, setPendingHour] = useState(selectedHour);
+  const [, setPendingMinute] = useState(selectedMinute);
   const [hoveredValue, setHoveredValue] = useState(null);
-  const [hoveredPosition, setHoveredPosition] = useState(null); // For visual feedback
+  const [, setHoveredPosition] = useState(null); // For visual feedback
   const [lastDraggedMinute, setLastDraggedMinute] = useState(null); // Track last dragged minute
   // Simplified validation states
   const [hourInputError, setHourInputError] = useState(false);
@@ -184,7 +184,7 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   const [hourInputFocused, setHourInputFocused] = useState(false);
   const [minuteInputFocused, setMinuteInputFocused] = useState(false);
   // Simplified interaction tracking - single object instead of multiple booleans
-  const [interactionState, setInteractionState] = useState({
+  const [, setInteractionState] = useState({
     hasUserInput: false,
     isAutomatic: false
   });
@@ -862,26 +862,8 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
 // --- END: Working CircularTimePicker ---
 
 const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) => {
-  // Helper to convert minutes to hours and minutes
-  const minutesToHoursMinutes = (totalMinutes) => {
-    if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return { hours: 0, minutes: 0 };
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return { hours: 0, minutes: 0 };
-    return { hours, minutes };
-  };
-
   // Helper to convert hours and minutes to total minutes
   const hoursMinutesToMinutes = (hours, minutes) => durationFromParts(hours, minutes);
-
-  // Helper to format duration for display
-  const formatDuration = (totalMinutes) => {
-    if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return '0m';
-    const { hours, minutes } = minutesToHoursMinutes(totalMinutes);
-    if (hours === 0) return `${minutes}m`;
-    if (minutes === 0) return `${hours}h`;
-    return `${hours}h ${minutes}m`;
-  };
 
   // Set default value to 30 minutes if no value provided
   const getDefaultValue = () => {
@@ -906,8 +888,8 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
   const [position, setPosition] = useState(null);
   const pickerRef = useRef(null);
   const [hoveredValue, setHoveredValue] = useState(null);
-  const [hoveredPosition, setHoveredPosition] = useState(null);
-  const [draggedValue, setDraggedValue] = useState(null);
+  const [, setHoveredPosition] = useState(null);
+  const [, setDraggedValue] = useState(null);
   const [hourInputError, setHourInputError] = useState(false);
   const [minuteInputError, setMinuteInputError] = useState(false);
   const [hourInputFocused, setHourInputFocused] = useState(false);
@@ -921,8 +903,6 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
 
   // Clock-like interface: 12 positions, each = 5 minutes
   const clockPositions = Array.from({length: 12}, (_, i) => i * 5); // 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55
-  const maxRotations = 8; // 8 hours maximum
-  const maxMinutes = maxRotations * 60; // 480 minutes
   
   // Hour positions: 0-11
   const hourPositions = Array.from({length: 12}, (_, i) => i); // 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
@@ -1023,7 +1003,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
     };
   };
 
-  const updateDuration = useCallback((hours, minutes) => {
+  const _updateDuration = useCallback((hours, minutes) => {
     const totalMinutes = hoursMinutesToMinutes(hours, minutes);
     if (totalMinutes == null) return;
     onChange(totalMinutes);
@@ -1042,7 +1022,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
     // Step changed
   }, [step]);
 
-  const handleMinuteSelect = useCallback((m, eventType = 'click', event = null) => {
+  const handleMinuteSelect = useCallback((m, eventType = 'click', _event = null) => {
     if (!isWholeInRange(m, 0, 59)) return;
     setSelectedMinutes(m);
     setMinuteInput(String(m).padStart(2, '0'));
@@ -1059,7 +1039,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
   }, [onChange, onClose]);
 
   // Helper function to ensure duration calculation uses current input values
-  const updateDurationFromCurrentInputs = useCallback(() => {
+  const _updateDurationFromCurrentInputs = useCallback(() => {
     const totalMinutes = durationFromParts(parseInt(hourInput, 10), parseInt(minuteInput, 10));
     if (totalMinutes == null) return;
     onChange(totalMinutes);
@@ -1102,7 +1082,7 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
   }, [clockPositions]);
 
   // Calculate total minutes from mouse position (controlled rotations with sequential validation)
-  const calculateMinutesFromPosition = useCallback((e) => {
+  const _calculateMinutesFromPosition = useCallback((e) => {
     if (!circleRef.current) return null;
     const rect = circleRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left - rect.width/2;
@@ -1531,8 +1511,6 @@ const CircularDurationPicker = ({ value, onChange, onClose, anchorRef, open }) =
         visibility: 'hidden',
       };
 
-  const currentDuration = formatDuration(value || 0);
-
   const picker = (
     <div ref={pickerRef} className="custom-duration-picker-modal" style={pickerStyle} onMouseDown={(e) => e.stopPropagation()}>
       <div className="circular-duration-picker light-theme">
@@ -1690,7 +1668,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
   const [showDurationPicker, setShowDurationPicker] = useState(false);
   // State to control date picker open/close
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
-  const [taskTypes, setTaskTypes] = useState(DEFAULT_TASK_TYPES);
+  const [taskTypes] = useState(DEFAULT_TASK_TYPES);
   const [taskType, setTaskType] = useState(taskTypes[0]);
   const [showTaskTypeDropdown, setShowTaskTypeDropdown] = useState(false);
   const taskTypeDropdownRef = useRef(null);
@@ -2248,7 +2226,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
             <span className="tasktype-label">{taskType}</span>
             {showTaskTypeDropdown && (
               <div className="tasktype-dropdown-menu" style={{ position: 'absolute', left: 0, top: '110%', background: '#fff', display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 8, borderRadius: 16, boxShadow: '0 2px 8px 0 rgba(60,60,60,0.10)', paddingTop: 8, paddingLeft: 4, paddingRight: 4, minWidth: 120, zIndex: 10000 }}>
-                {taskTypes.map((type, idx) => (
+                {taskTypes.map((type) => (
                   <div
                     key={type}
                     className="tasktype-dropdown-item"
@@ -2365,7 +2343,7 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
                 document.activeElement.blur();
               }
             }}
-            onSelect={(date) => {
+            onSelect={() => {
               if (!isDraggingDate) {
                 setIsDatePickerOpen(false);
               }

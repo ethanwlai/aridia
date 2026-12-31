@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { SHORT_BLOCK } from '../utils/calendarItems';
-import { availableTextWidth, findWeekBlock } from '../utils/blockTextGutter';
-import { countWrappedLines, lineClampStyle, linesThatFit, readLineHeight } from '../utils/blockTextClamp';
+import { availableTextWidth, findWeekBlock, observeSharedResize, subscribeWindowResize } from '../utils/blockTextGutter';
+import { lineClampStyle, linesThatFit, readBlockBox, readLineHeight, requestWrappedLines } from '../utils/blockTextClamp';
 
 function readFont(el) {
   if (!el) return '700 13px Karla, sans-serif';
@@ -26,7 +26,7 @@ const BLOCK_SELECTOR = '.calendar-time-block, .day-time-block, .day-time-block-p
  * Taller blocks wrap the title and place the time underneath.
  * An ellipsis appears only when the wrapped text exceeds the block height.
  */
-export default function ShortBlockLabel({
+function ShortBlockLabel({
   title,
   timeText,
   actionGutter = SHORT_BLOCK.weekActionGutter,
@@ -37,6 +37,7 @@ export default function ShortBlockLabel({
   const rootRef = useRef(null);
   const titleRef = useRef(null);
   const probeRef = useRef(null);
+  const measureRef = useRef(null);
   const [showTime, setShowTime] = useState(Boolean(timeText));
   const [hoverMaxWidth, setHoverMaxWidth] = useState(null);
   const [stacked, setStacked] = useState(false);
@@ -55,10 +56,10 @@ export default function ShortBlockLabel({
       const block = root.closest(BLOCK_SELECTOR);
       const titleEl = titleRef.current;
       const titleLine = readLineHeight(titleEl);
-      const cs = block ? getComputedStyle(block) : null;
-      const padTop = cs ? (parseFloat(cs.paddingTop) || 0) : 0;
-      const padBottom = cs ? (parseFloat(cs.paddingBottom) || 0) : 0;
-      const innerH = block ? block.clientHeight - padTop - padBottom : titleLine;
+      const box = block ? readBlockBox(block) : null;
+      const padTop = box ? box.padTop : 0;
+      const padBottom = box ? box.padBottom : 0;
+      const innerH = block ? box.clientHeight - padTop - padBottom : titleLine;
       const fitted = linesThatFit(innerH, titleLine);
       const nextStacked = fitted >= 2;
       setStacked((prev) => (prev === nextStacked ? prev : nextStacked));
@@ -93,46 +94,51 @@ export default function ShortBlockLabel({
         && innerH + 0.5 >= titleLine + timeLine + SHORT_BLOCK.inlineGap;
       const titleBudget = reserveTime ? innerH - timeLine - SHORT_BLOCK.inlineGap : innerH;
       const maxTitleLines = linesThatFit(titleBudget, titleLine);
-      const usedTitleLines = Math.min(countWrappedLines(titleEl, titleLine), maxTitleLines);
       setTitleLines((prev) => (prev === maxTitleLines ? prev : maxTitleLines));
       setShowTime((prev) => (prev === reserveTime ? prev : reserveTime));
       if (!reserveTime) return;
-      const timeBudget = innerH - usedTitleLines * titleLine - SHORT_BLOCK.inlineGap;
-      const maxTimeLines = linesThatFit(timeBudget, timeLine);
-      setTimeLines((prev) => (prev === maxTimeLines ? prev : maxTimeLines));
+      requestWrappedLines(titleEl, titleLine, (naturalTitleLines) => {
+        const usedTitleLines = Math.min(naturalTitleLines, maxTitleLines);
+        const timeBudget = innerH - usedTitleLines * titleLine - SHORT_BLOCK.inlineGap;
+        const maxTimeLines = linesThatFit(timeBudget, timeLine);
+        setTimeLines((prev) => (prev === maxTimeLines ? prev : maxTimeLines));
+      });
     };
 
+    measureRef.current = measure;
+    measure();
+  }, [title, timeText, actionGutter, stacked, showTime]);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+
+    const measure = () => measureRef.current?.();
     const onHoverChange = () => {
       requestAnimationFrame(measure);
     };
 
-    measure();
     const weekBlock = actionGutter <= 0 ? findWeekBlock(root) : null;
-    const ro = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => measure())
-      : null;
-    if (ro) {
-      ro.observe(root);
-      if (root.parentElement) ro.observe(root.parentElement);
-      const block = root.closest(BLOCK_SELECTOR);
-      if (block) ro.observe(block);
-      if (weekBlock) ro.observe(weekBlock);
-    }
+    const block = root.closest(BLOCK_SELECTOR);
+    const unobserve = observeSharedResize(
+      [root, root.parentElement, block, weekBlock],
+      measure,
+    );
     weekBlock?.addEventListener('mouseenter', onHoverChange);
     weekBlock?.addEventListener('mouseleave', onHoverChange);
     const mo = weekBlock && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(() => measure())
       : null;
     mo?.observe(weekBlock, { subtree: true, attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('resize', measure);
+    const unsubscribeResize = subscribeWindowResize(measure);
     return () => {
-      ro?.disconnect();
+      unobserve();
       mo?.disconnect();
       weekBlock?.removeEventListener('mouseenter', onHoverChange);
       weekBlock?.removeEventListener('mouseleave', onHoverChange);
-      window.removeEventListener('resize', measure);
+      unsubscribeResize();
     };
-  }, [title, timeText, actionGutter, stacked, showTime]);
+  }, [title, timeText, actionGutter]);
 
   const tip = timeText ? `${title} · ${timeText}` : title;
   const maxWidth = actionGutter > 0
@@ -213,3 +219,5 @@ export default function ShortBlockLabel({
     </div>
   );
 }
+
+export default memo(ShortBlockLabel);

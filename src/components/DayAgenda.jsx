@@ -48,6 +48,8 @@ function AgendaRow({
       onPointerDown={(e) => {
         if (e.button != null && e.button !== 0) return;
         if (e.target.closest('.day-agenda-row-actions')) return;
+        // The actions menu is portaled, but its events still bubble here.
+        if (!e.currentTarget.contains(e.target)) return;
         onDragStart?.(item, e);
       }}
       onKeyDown={(e) => {

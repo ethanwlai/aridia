@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import aridiaSphere from '../assets/aridia-sphere.png';
 import aridiaWordmarkWhite from '../assets/aridia-wordmark-white.png';
 import LandingDemo from '../components/LandingDemo';
+import { LegalLinks } from '../components/SocialSignIn';
 import './LandingPage.css';
 
 const HEADLINE = 'Keep your day in motion.';
@@ -106,6 +107,7 @@ export default function LandingPage({ onContinueAsGuest, onOpenCalendar }) {
         </div>
         <LandingDemo />
       </main>
+      <LegalLinks className="landing-legal" />
     </div>
   );
 }

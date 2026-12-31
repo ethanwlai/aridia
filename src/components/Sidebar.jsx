@@ -5,7 +5,11 @@ import Header from './Header';
 import AccountMenu from './AccountMenu';
 import TaskActionsDropdown from './TaskActionsDropdown';
 
+import { Link } from 'react-router-dom';
 import { getItemColor, scrollHighlightedIntoView } from '../utils/calendarItems';
+import useWeather from '../hooks/useWeather';
+import { formatTemp } from '../lib/weather';
+import WeatherAttribution from './WeatherAttribution';
 
 // Utility: Parse YYYY-MM-DD as local date
 function parseLocalDate(dateStr) {
@@ -13,6 +17,8 @@ function parseLocalDate(dateStr) {
   const [year, month, day] = dateStr.split('-').map(Number);
   return new Date(year, month - 1, day);
 }
+
+const NO_TASKS = [];
 
 const SIDEBAR_ACTION_SELECTOR = '.task-delete-btn, .task-complete-btn, .task-edit-btn, .task-actions-dropdown-trigger';
 
@@ -47,86 +53,9 @@ function isTaskCurrent(task) {
 }
 
 const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick, highlightedItem, onAutoSchedule, onQuickMove, onExtendDuration, onEdit, allowCalendarDrag = true, pinTodayToken = 0, freezeAgendaToken = 0, viewMode = 'week' }) => {
-  // Weather state
-  const [coords, setCoords] = useState(null);
-  const [weather, setWeather] = useState({}); // { [dateStr]: { high, low, icon, description } }
-  const [weatherLoading, setWeatherLoading] = useState(false);
-  const [weatherError, setWeatherError] = useState(null);
+  const { days: weather, loading: weatherLoading, failed: weatherError, enabled: weatherEnabled, units } = useWeather();
   // Override map: undefined = default (open if the day has tasks), true = forced open, false = user-collapsed
   const [expandedDays, setExpandedDays] = useState({});
-
-  // Weekly weather snapshot storage functions
-  const storeWeeklyWeatherSnapshot = useCallback((weekStartDate, weatherData) => {
-    try {
-      const weeklySnapshots = JSON.parse(localStorage.getItem('aridia-weekly-weather-snapshots') || '{}');
-      weeklySnapshots[weekStartDate] = {
-        weather: weatherData,
-        timestamp: Date.now()
-      };
-      localStorage.setItem('aridia-weekly-weather-snapshots', JSON.stringify(weeklySnapshots));
-      
-    } catch (error) {
-      console.warn('Failed to store weekly weather snapshot:', error);
-    }
-  }, []);
-
-  const getClosestWeeklySnapshot = useCallback((targetDate) => {
-    try {
-      const weeklySnapshots = JSON.parse(localStorage.getItem('aridia-weekly-weather-snapshots') || '{}');
-      const snapshotDates = Object.keys(weeklySnapshots).sort();
-      
-      if (snapshotDates.length === 0) return null;
-      
-      // Find the closest snapshot date
-      let closestDate = snapshotDates[0];
-      let minDiff = Math.abs(new Date(targetDate) - new Date(closestDate));
-      
-      snapshotDates.forEach(dateStr => {
-        const diff = Math.abs(new Date(targetDate) - new Date(dateStr));
-        if (diff < minDiff) {
-          minDiff = diff;
-          closestDate = dateStr;
-        }
-      });
-      
-      const snapshot = weeklySnapshots[closestDate];
-      return snapshot;
-    } catch (error) {
-      console.warn('Failed to retrieve weekly weather snapshot:', error);
-      return null;
-    }
-  }, []);
-
-  const cleanupWeeklySnapshots = useCallback(() => {
-    try {
-      const weeklySnapshots = JSON.parse(localStorage.getItem('aridia-weekly-weather-snapshots') || '{}');
-      const oneMonthAgo = Date.now() - (30 * 24 * 60 * 60 * 1000); // 30 days in milliseconds
-      let cleanedCount = 0;
-      
-      Object.keys(weeklySnapshots).forEach(weekStartDate => {
-        if (weeklySnapshots[weekStartDate].timestamp < oneMonthAgo) {
-          delete weeklySnapshots[weekStartDate];
-          cleanedCount++;
-        }
-      });
-      
-      if (cleanedCount > 0) {
-        localStorage.setItem('aridia-weekly-weather-snapshots', JSON.stringify(weeklySnapshots));
-      }
-    } catch (error) {
-      console.warn('Failed to cleanup weekly weather snapshots:', error);
-    }
-  }, []);
-
-  const getDayWeather = useCallback((dateStr) => {
-    try {
-      const dailyWeather = JSON.parse(localStorage.getItem('aridia-daily-weather') || '{}');
-      return dailyWeather[dateStr] || null;
-    } catch (error) {
-      console.warn('Failed to retrieve daily weather:', error);
-      return null;
-    }
-  }, []);
 
   // Get all dates to show in sidebar - now shows a range of days instead of just task dates
   const allTaskDates = useMemo(() => {
@@ -153,238 +82,35 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
     return days;
   }, []); // No longer depends on tasks since we show all days
 
-  // Memoize week dates for weather data - fetch calendar window + ensure today+future coverage
-  const weekDays = useMemo(() => {
-    const days = [];
-    const now = new Date();
-    now.setHours(0, 0, 0, 0); // Set to midnight
-    
-    if (!centerDay) {
-      // Fallback to current week if centerDay is not provided
-      for (let i = 0; i < 7; i++) {
-        const date = new Date(now);
-        date.setDate(now.getDate() + i);
-        days.push(date);
-      }
-      return days;
-    }
-    
-    // Generate the calendar's 7-day window (centerDay is the third column, index 2)
-    const calendarDays = [];
-    for (let i = -2; i <= 4; i++) {
-      const date = new Date(centerDay);
-      date.setDate(centerDay.getDate() + i);
-      calendarDays.push(date);
-    }
-    
-    // Add today and next 7 days to ensure coverage
-    const todayPlusFuture = [];
-    for (let i = 0; i < 8; i++) {
-      const date = new Date(now);
-      date.setDate(now.getDate() + i);
-      todayPlusFuture.push(date);
-    }
-    
-    // Combine both sets, removing duplicates
-    const allDates = [...calendarDays, ...todayPlusFuture];
-    const uniqueDates = allDates.filter((date, index, self) => 
-      index === self.findIndex(d => d.getTime() === date.getTime())
-    );
-    
-    // Sort by date
-    uniqueDates.sort((a, b) => a.getTime() - b.getTime());
-    
-    return uniqueDates;
-  }, [centerDay]); // Depends on centerDay to include calendar window
-
-  // Get user location on mount (only once)
-  useEffect(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          setCoords({
-            lat: position.coords.latitude,
-            lon: position.coords.longitude
-          });
-        },
-        () => {
-          // Fallback: New York City
-          setCoords({ lat: 40.7128, lon: -74.0060 });
-        }
-      );
-    } else {
-      setCoords({ lat: 40.7128, lon: -74.0060 });
-    }
-  }, []); // Empty dependency array - only run once on mount
-
-  // Cleanup weekly snapshots on mount
-  useEffect(() => {
-    cleanupWeeklySnapshots();
-    
-
-  }, [cleanupWeeklySnapshots]);
-
-  // Fetch weather for calendar window + today+future coverage
-  useEffect(() => {
-    if (!coords || !weekDays.length) return;
-
-    // Check if we already have weather data cached
-    const cachedWeather = localStorage.getItem('aridia-weather-cache');
-    const cacheTimestamp = localStorage.getItem('aridia-weather-timestamp');
-    const now = Date.now();
-    const CACHE_DURATION = 30 * 60 * 1000; // 30 minutes
-
-    // Use cached data if it's still valid
-    if (cachedWeather && cacheTimestamp && (now - parseInt(cacheTimestamp)) < CACHE_DURATION) {
-      try {
-        const parsedWeather = JSON.parse(cachedWeather);
-        setWeather(parsedWeather);
-        return;
-      } catch (error) {
-        console.warn('Failed to parse cached weather data:', error);
-        // Continue to fetch fresh data
-      }
-    }
-
-    // Fetch fresh weather data
-    setWeatherLoading(true);
-    setWeatherError(null);
-    const params = new URLSearchParams({
-      lat: String(coords.lat),
-      lon: String(coords.lon),
-    });
-    fetch(`/api/weather?${params.toString()}`)
-      .then(res => {
-        if (!res.ok) {
-          throw new Error(`Weather API error: ${res.status}`);
-        }
-        return res.json();
-      })
-      .then(data => {
-        if (data.daily && data.current) {
-          const newWeather = {};
-          
-          // Process all 7 days in the current weekDays
-          weekDays.forEach((date) => {
-            const dateStr = format(date, 'yyyy-MM-dd');
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            const daysDiff = Math.floor((date.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-
-            
-            // Check if we have weather data for this day
-            if (daysDiff >= 0 && daysDiff < data.daily.length) {
-              // Future day with available forecast
-              const dayData = data.daily[daysDiff];
-              const weatherData = {
-                high: dayData.temp.max,
-                low: dayData.temp.min,
-                icon: dayData.weather[0].icon,
-                description: dayData.weather[0].main
-              };
-              newWeather[dateStr] = weatherData;
-            } else if (daysDiff === 0) {
-              // Today - use current weather
-              const weatherData = {
-                high: data.daily[0].temp.max,
-                low: data.daily[0].temp.min,
-                icon: data.current.weather[0].icon,
-                description: data.current.weather[0].main
-              };
-              newWeather[dateStr] = weatherData;
-            } else {
-              // Past day or day beyond forecast - check daily overrides first, then weekly snapshots
-              const dailyOverride = getDayWeather(dateStr);
-              if (dailyOverride) {
-                newWeather[dateStr] = {
-                  high: dailyOverride.high,
-                  low: dailyOverride.low,
-                  icon: dailyOverride.icon,
-                  description: dailyOverride.description
-                };
-              } else {
-                // Check weekly snapshots
-                const weekStartDate = format(weekDays[0], 'yyyy-MM-dd');
-                const weeklySnapshot = getClosestWeeklySnapshot(weekStartDate);
-                if (weeklySnapshot && weeklySnapshot.weather[dateStr]) {
-                  newWeather[dateStr] = weeklySnapshot.weather[dateStr];
-                } else {
-                  newWeather[dateStr] = null;
-                }
-              }
-            }
-          });
-          
-          // Store the entire week as a weekly snapshot
-          const weekStartDate = format(weekDays[0], 'yyyy-MM-dd');
-          storeWeeklyWeatherSnapshot(weekStartDate, newWeather);
-          
-          // Cache the weather data
-          localStorage.setItem('aridia-weather-cache', JSON.stringify(newWeather));
-          localStorage.setItem('aridia-weather-timestamp', now.toString());
-          
-          setWeather(newWeather);
-        }
-      })
-      .catch(error => {
-        console.error('Weather API error:', error);
-        setWeatherError(error.message);
-        // Fallback: set null weather for all days
-        const fallbackWeather = {};
-        weekDays.forEach(date => {
-          const dateStr = format(date, 'yyyy-MM-dd');
-          fallbackWeather[dateStr] = null;
-        });
-        setWeather(fallbackWeather);
-      })
-      .finally(() => {
-        setWeatherLoading(false);
-      });
-  }, [coords, weekDays, storeWeeklyWeatherSnapshot, getClosestWeeklySnapshot, getDayWeather]); // Depends on coords and weekDays (no longer centerDay)
-
-  // Memoize the getTasksForDay function to prevent unnecessary recalculations
-  const getTasksForDay = useCallback((date) => {
-    const dateStr = format(date, 'yyyy-MM-dd');
-    const filteredTasks = tasks.filter(task => {
-      if (!task.deadline) return false;
-      const d = parseLocalDate(task.deadline);
-      return d && format(d, 'yyyy-MM-dd') === dateStr;
-    });
-    
-    // Sort tasks/events chronologically
-    return filteredTasks.sort((a, b) => {
-      // For events, sort by start time
-      if (a.type === 'event' && b.type === 'event') {
-        const aStartTime = a.startTime || '';
-        const bStartTime = b.startTime || '';
-        return aStartTime.localeCompare(bStartTime);
-      }
-      // For tasks, sort by duration (shorter tasks first)
-      if (a.type === 'task' && b.type === 'task') {
-        const aDuration = a.duration || 0;
-        const bDuration = b.duration || 0;
-        return aDuration - bDuration;
-      }
-      // Events come before tasks
-      if (a.type === 'event' && b.type === 'task') {
-        return -1;
-      }
-      if (a.type === 'task' && b.type === 'event') {
-        return 1;
-      }
-      return 0;
-    });
-  }, [tasks]);
-
-  const datesWithTasks = useMemo(() => {
-    const dates = new Set();
+  const tasksByDate = useMemo(() => {
+    const map = new Map();
     tasks.forEach((task) => {
       if (!task.deadline) return;
       const d = parseLocalDate(task.deadline);
-      if (d) dates.add(format(d, 'yyyy-MM-dd'));
+      if (!d) return;
+      const key = format(d, 'yyyy-MM-dd');
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(task);
     });
-    return dates;
+    // Sort tasks/events chronologically
+    map.forEach((list) => list.sort((a, b) => {
+      // For events, sort by start time
+      if (a.type === 'event' && b.type === 'event') {
+        return (a.startTime || '').localeCompare(b.startTime || '');
+      }
+      // For tasks, sort by duration (shorter tasks first)
+      if (a.type === 'task' && b.type === 'task') {
+        return (a.duration || 0) - (b.duration || 0);
+      }
+      // Events come before tasks
+      if (a.type === 'event' && b.type === 'task') return -1;
+      if (a.type === 'task' && b.type === 'event') return 1;
+      return 0;
+    }));
+    return map;
   }, [tasks]);
+
+  const datesWithTasks = useMemo(() => new Set(tasksByDate.keys()), [tasksByDate]);
 
   // Auto-scroll sidebar to show current calendar days when navigation changes
   const sidebarContentRef = useRef(null);
@@ -533,8 +259,8 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
           const day = format(date, 'd');
           const year = format(date, 'yyyy');
 
-          const tasksForDay = getTasksForDay(date);
           const dateStr = format(date, 'yyyy-MM-dd');
+          const tasksForDay = tasksByDate.get(dateStr) || NO_TASKS;
           const hasTasks = tasksForDay.length > 0;
           const isExpanded = hasTasks ? expandedDays[dateStr] !== false : !!expandedDays[dateStr];
 
@@ -566,8 +292,7 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                 {(() => {
                   const w = weather[dateStr];
                   
-                  // Show loading indicator for the first day while weather is loading
-                  if (weatherLoading && index === 0) {
+                  if (weatherLoading && !w && isCurrent) {
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4, gap: 2 }}>
                         <div style={{ 
@@ -583,11 +308,10 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                     );
                   }
                   
-                  // Show error indicator for the first day if there's an error
-                  if (weatherError && index === 0) {
+                  if (weatherError && isCurrent) {
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4, gap: 2 }}>
-                        <span style={{ fontWeight: 600, fontSize: '0.7rem', color: '#ccc' }}>Weather isn&apos;t available right now.</span>
+                        <span style={{ fontWeight: 600, fontSize: '0.7rem', color: '#ccc', whiteSpace: 'normal', lineHeight: 1.3 }}>Weather isn&apos;t available right now.</span>
                       </div>
                     );
                   }
@@ -596,7 +320,7 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', marginLeft: 4, gap: 2 }}>
                         <img src={`https://openweathermap.org/img/wn/${w.icon}.png`} alt={w.description} style={{ width: 16, height: 16 }} />
-                        <span style={{ fontWeight: 600, fontSize: '0.7rem', color: 'white', textTransform: 'uppercase' }}>{Math.round(w.high)}°/{Math.round(w.low)}°</span>
+                        <span style={{ fontWeight: 600, fontSize: '0.7rem', color: 'white', textTransform: 'uppercase' }}>{formatTemp(w.high, units)}/{formatTemp(w.low, units)}</span>
                       </div>
                     );
                   }
@@ -875,6 +599,9 @@ const Sidebar = ({ tasks = [], onDelete, onUpdateStatus, centerDay, onItemClick,
             </div>
           );
         })}
+      </div>
+      <div className="sidebar-weather-footer">
+        {weatherEnabled ? <WeatherAttribution /> : <Link to="/settings#weather">Add weather</Link>}
       </div>
     </div>
   );

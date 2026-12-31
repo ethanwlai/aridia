@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { isVerifiedUser } from '../lib/authErrors';
 
 export default function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, signedOut } = useAuth();
 
   if (loading) {
     return (
@@ -16,7 +16,7 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!isVerifiedUser(user)) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={signedOut ? '/' : '/login'} replace />;
   }
 
   return children;

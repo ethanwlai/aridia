@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { isVerifiedUser } from '../lib/authErrors';
 import './AccountMenu.css';
 
 function accountAvatarUrl(user) {
@@ -27,15 +28,24 @@ export default function AccountMenu() {
         setOpen(false);
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    const onKey = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
-  if (loading || !user) return null;
+  if (loading) return null;
 
-  const label = user.email || 'Account';
-  const initial = (user.email || 'A').charAt(0).toUpperCase();
-  const avatarUrl = accountAvatarUrl(user);
+  const signedIn = isVerifiedUser(user);
+  const label = signedIn ? user.email || 'Account' : 'Guest';
+  const initial = (user?.email || 'A').charAt(0).toUpperCase();
+  const avatarUrl = signedIn ? accountAvatarUrl(user) : '';
+  const close = () => setOpen(false);
 
   const handleSignOut = async () => {
     setSignOutError('');
@@ -56,11 +66,15 @@ export default function AccountMenu() {
         className="account-avatar"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={label ? `Account menu for ${label}` : 'Account menu'}
+        aria-label={signedIn ? `Account menu for ${label}` : 'Menu'}
         onClick={() => setOpen((prev) => !prev)}
-        title={label}
+        title={signedIn ? label : 'Menu'}
       >
-        {avatarUrl ? (
+        {!signedIn ? (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        ) : avatarUrl ? (
           <img src={avatarUrl} alt="" referrerPolicy="no-referrer" />
         ) : (
           <span>{initial}</span>
@@ -69,8 +83,13 @@ export default function AccountMenu() {
       {open && (
         <div className="account-dropdown" role="menu">
           <div className="account-dropdown-email">{label}</div>
-          <Link role="menuitem" to="/account" onClick={() => setOpen(false)}>Account</Link>
-          <button type="button" role="menuitem" onClick={handleSignOut}>Log out</button>
+          {signedIn
+            ? <Link role="menuitem" to="/account" onClick={close}>Account</Link>
+            : <Link role="menuitem" to="/login" onClick={close}>Sign in</Link>}
+          <Link role="menuitem" to="/settings" onClick={close}>Settings</Link>
+          <Link role="menuitem" to="/support" onClick={close}>Support</Link>
+          <Link role="menuitem" to="/privacy" onClick={close}>Privacy</Link>
+          {signedIn && <button type="button" role="menuitem" onClick={handleSignOut}>Log out</button>}
           {signOutError && <p className="account-dropdown-error">{signOutError}</p>}
         </div>
       )}

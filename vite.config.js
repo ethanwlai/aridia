@@ -1,48 +1,43 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { handleWeatherApi } from './api/_lib/weather.mjs'
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for']
+  if (typeof forwarded === 'string' && forwarded.trim()) return forwarded.split(',')[0].trim()
+  return req.socket?.remoteAddress || ''
+}
+
+function applyEnv(env) {
+  if (env.OPENWEATHER_API_KEY && !process.env.OPENWEATHER_API_KEY) {
+    process.env.OPENWEATHER_API_KEY = env.OPENWEATHER_API_KEY
+  }
+  if (env.ALLOWED_ORIGINS && !process.env.ALLOWED_ORIGINS) {
+    process.env.ALLOWED_ORIGINS = env.ALLOWED_ORIGINS
+  }
+}
+
 function weatherProxyPlugin() {
-  const attach = (env) => (req, res, next) => {
+  const attach = (env) => async (req, res, next) => {
     const url = new URL(req.url || '/', 'http://localhost')
-    if (url.pathname !== '/api/weather') return next()
-    if (req.method !== 'GET') {
-      res.statusCode = 405
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ error: 'Method not allowed' }))
+    if (url.pathname !== '/api/weather' && url.pathname !== '/api/geocode') return next()
+    applyEnv(env)
+    const result = await handleWeatherApi(
+      url,
+      req.method,
+      req.headers,
+      clientIp(req),
+      env.OPENWEATHER_API_KEY || process.env.OPENWEATHER_API_KEY,
+    )
+    res.statusCode = result.status
+    for (const [key, value] of Object.entries(result.headers || {})) {
+      if (value != null) res.setHeader(key, value)
+    }
+    if (result.body == null || result.status === 204) {
+      res.end()
       return
     }
-    const lat = Number(url.searchParams.get('lat'))
-    const lon = Number(url.searchParams.get('lon'))
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
-      res.statusCode = 400
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ error: 'Invalid coordinates' }))
-      return
-    }
-    const key = env.OPENWEATHER_API_KEY
-    if (!key) {
-      res.statusCode = 503
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ error: 'Weather is not configured' }))
-      return
-    }
-    const upstream = new URL('https://api.openweathermap.org/data/3.0/onecall')
-    upstream.searchParams.set('lat', String(lat))
-    upstream.searchParams.set('lon', String(lon))
-    upstream.searchParams.set('exclude', 'minutely,hourly,alerts')
-    upstream.searchParams.set('units', 'imperial')
-    upstream.searchParams.set('appid', key)
-    fetch(upstream)
-      .then(async (response) => {
-        const body = await response.text()
-        res.statusCode = response.status
-        res.setHeader('Content-Type', 'application/json')
-        res.end(body)
-      })
-      .catch(() => {
-        res.statusCode = 502
-        res.setHeader('Content-Type', 'application/json')
-        res.end(JSON.stringify({ error: 'Weather request failed' }))
-      })
+    res.end(typeof result.body === 'string' ? result.body : JSON.stringify(result.body))
   }
 
   return {

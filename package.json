@@ -1,15 +1,37 @@
 {
   "name": "aridia-app",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server.mjs",
+    "test": "vitest run",
+    "ios:configure": "node scripts/configure-ios.mjs",
+    "ios:build": "node scripts/build-ios.mjs",
+    "ios:build:screenshots": "node scripts/build-ios.mjs --screenshots",
+    "assets": "node scripts/generate-assets.mjs",
+    "screenshots": "node scripts/capture-screenshots.mjs"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/browser": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/geolocation": "^9.0.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capacitor/splash-screen": "^9.0.3",
+    "@capawesome/capacitor-age-signals": "^0.6.0",
+    "@capawesome/capacitor-apple-sign-in": "^9.0.0",
+    "@capgo/capacitor-secure-storage": "^9.0.3",
+    "@fontsource/inter": "^6.0.2",
+    "@fontsource/karla": "^6.0.1",
+    "@sentry/react": "^10.76.2",
     "@supabase/supabase-js": "^2.112.3",
     "date-fns": "^4.1.0",
     "react": "^19.1.0",
@@ -18,6 +40,7 @@
     "react-router-dom": "^7.18.2"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@eslint/js": "^9.25.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
@@ -26,6 +49,10 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.19",
     "globals": "^16.0.0",
-    "vite": "^6.3.5"
+    "jsdom": "^31.3.0",
+    "playwright-core": "^1.66.1",
+    "sharp": "^0.35.6",
+    "vite": "^6.3.5",
+    "vitest": "^4.1.12"
   }
 }

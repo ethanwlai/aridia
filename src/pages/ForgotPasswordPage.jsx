@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { isVerifiedUser } from '../lib/authErrors';
+import { AUTH_UNAVAILABLE, isVerifiedUser } from '../lib/authErrors';
 import './AuthPages.css';
 
 export default function ForgotPasswordPage() {
@@ -51,7 +51,7 @@ export default function ForgotPasswordPage() {
         <p className="auth-lead">Enter your account email and we will send a reset link.</p>
         {!configured && (
           <p className="auth-error">
-            Authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.
+            {AUTH_UNAVAILABLE}
           </p>
         )}
         <form className="auth-form" onSubmit={handleSubmit}>

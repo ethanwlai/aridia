@@ -4,26 +4,6 @@ import { format } from 'date-fns';
 import TaskActionsDropdown from './TaskActionsDropdown';
 import { useLayoutMode } from '../hooks/useLayoutMode';
 
-// Utility: Parse YYYY-MM-DD as local date (same as Sidebar)
-function parseLocalDate(dateStr) {
-  if (!dateStr) {
-    return null;
-  }
-  
-  // If it's already a Date object, return it directly
-  if (dateStr instanceof Date) {
-    return dateStr;
-  }
-  
-  // If it's a string in yyyy-MM-dd format, parse it
-  if (typeof dateStr === 'string') {
-    const [year, month, day] = dateStr.split('-').map(Number);
-    return new Date(year, month - 1, day);
-  }
-  
-  return null;
-}
-
 const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus, onAutoSchedule, onQuickMove, onExtendDuration, onLocateItem, listFocus = null }) => {
   const { isCompact } = useLayoutMode();
   const filteredTasks = tasks || [];
@@ -72,22 +52,6 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
       case 4: return 'Hard';
       case 5: return 'Intense';
       default: return 'Moderate';
-    }
-  };
-
-  const getTaskType = (task) => {
-    // You can customize this based on your task structure
-    // For now, I'll use a simple categorization
-    if (task.title.toLowerCase().includes('study') || task.title.toLowerCase().includes('read')) {
-      return 'Study';
-    } else if (task.title.toLowerCase().includes('meet') || task.title.toLowerCase().includes('call')) {
-      return 'Meeting';
-    } else if (task.title.toLowerCase().includes('work') || task.title.toLowerCase().includes('project')) {
-      return 'Work';
-    } else if (task.title.toLowerCase().includes('exercise') || task.title.toLowerCase().includes('workout')) {
-      return 'Exercise';
-    } else {
-      return 'Task';
     }
   };
 
@@ -382,7 +346,7 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
                     </div>
 
                     {/* Edit, Complete, and Delete Buttons - Bottom Right */}
-                    <div style={{
+                    <div className="task-list-actions" style={{
                       position: 'absolute',
                       bottom: '4px',
                       right: '4px',

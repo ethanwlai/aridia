@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { isVerifiedUser } from '../lib/authErrors';
+import { AUTH_UNAVAILABLE, isVerifiedUser } from '../lib/authErrors';
+import SocialSignIn, { LegalLinks } from '../components/SocialSignIn';
 import './AuthPages.css';
 
 export default function LoginPage() {
-  const { user, loading, configured, passwordRecovery, signIn, signInWithGoogle, resendConfirmation } = useAuth();
+  const { user, loading, configured, passwordRecovery, signIn, resendConfirmation } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -64,25 +65,14 @@ export default function LoginPage() {
     }
   };
 
-  const handleGoogle = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setError(err.message || 'Google sign-in failed.');
-      setSubmitting(false);
-    }
-  };
-
   return (
     <div className="auth-page">
       <div className="auth-card">
         <h1>Sign in</h1>
-        <p className="auth-lead">Use your Aridia account or continue with Google.</p>
+        <p className="auth-lead">Welcome back to Aridia.</p>
         {!configured && (
           <p className="auth-error">
-            Authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.
+            {AUTH_UNAVAILABLE}
           </p>
         )}
         <form className="auth-form" onSubmit={handleSubmit}>
@@ -117,10 +107,7 @@ export default function LoginPage() {
             {submitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-        <div className="auth-divider">or</div>
-        <button className="auth-google" type="button" onClick={handleGoogle} disabled={submitting || !configured}>
-          Continue with Google
-        </button>
+        <SocialSignIn disabled={submitting || !configured} setSubmitting={setSubmitting} setError={setError} />
         <p className="auth-switch">
           <Link to="/forgot-password">Forgot password?</Link>
         </p>
@@ -128,6 +115,7 @@ export default function LoginPage() {
           Need an account? <Link to="/signup">Create one</Link>
         </p>
         <Link className="auth-back" to="/">Back</Link>
+        <LegalLinks />
       </div>
     </div>
   );

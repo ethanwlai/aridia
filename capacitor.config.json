@@ -1,0 +1,25 @@
+{
+  "appId": "com.aridia.app",
+  "appName": "Aridia",
+  "webDir": "dist",
+  "backgroundColor": "#2e0066",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#2e0066",
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "backgroundColor": "#2e0066",
+      "showSpinner": false
+    },
+    "LocalNotifications": {
+      "presentationOptions": [
+        "banner",
+        "list",
+        "sound"
+      ]
+    }
+  }
+}
