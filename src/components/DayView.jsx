@@ -12,6 +12,9 @@ import {
 import CreateSheet from './CreateSheet';
 import TaskForm from './TaskForm';
 import { useLayoutMode } from '../hooks/useLayoutMode';
+import { useHorizontalSwipe } from '../hooks/useSwipe';
+import { SCREENSHOT_MODE } from '../lib/platform';
+import { screenshotScene } from '../lib/screenshotMode';
 import './DayView.css';
 
 const DRAG_THRESHOLD = 6;
@@ -109,8 +112,27 @@ const DayView = ({
   }, [onAdd]);
 
   useEffect(() => {
-    setCreateSession(null);
+    setCreateSession(SCREENSHOT_MODE && isCompact && screenshotScene() === 'create' ? buildCreateSession(selectedDate, 16 * 60, 17 * 60) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateKey]);
+
+  const swipeRef = useRef(null);
+  const [swipe, setSwipe] = useState('');
+  const swipeBy = (days) => {
+    setSwipe(days > 0 ? 'swipe-next' : 'swipe-prev');
+    setCenterDay?.((current) => addDays(current, days));
+  };
+  useEffect(() => {
+    if (!swipe) return undefined;
+    const timer = window.setTimeout(() => setSwipe(''), 220);
+    return () => window.clearTimeout(timer);
+  }, [swipe, dateKey]);
+  useHorizontalSwipe(swipeRef, {
+    enabled: !createSession,
+    ignore: '.day-agenda-row, .day-time-block.is-selected, input, textarea',
+    onLeft: () => swipeBy(1),
+    onRight: () => swipeBy(-1),
+  });
 
   const handleAgendaPointerDragStart = useCallback((item, e) => {
     if (window.openDropdownRef?.current) {
@@ -241,7 +263,7 @@ const DayView = ({
 
       <div className="day-view-header" />
 
-      <div className={`day-view-hybrid${agendaDrag ? ' is-dragging' : ''}`}>
+      <div ref={swipeRef} className={`day-view-hybrid${agendaDrag ? ' is-dragging' : ''}${swipe ? ` ${swipe}` : ''}`}>
         <DayTimeline
           day={selectedDate}
           items={dayItems}

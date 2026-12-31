@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default [
-  { ignores: ['dist'] },
+  { ignores: ['dist', 'ios', 'store', 'assets'] },
   {
     files: ['**/*.{js,jsx}'],
     languageOptions: {
@@ -23,11 +23,15 @@ export default [
     rules: {
       ...js.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }],
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    files: ['api/**/*.{js,mjs}', 'scripts/**/*.{js,mjs,cjs}', 'tests/**/*.{js,jsx}', 'supabase/**/*.js', '*.{js,mjs}'],
+    languageOptions: { globals: { ...globals.node } },
   },
 ]

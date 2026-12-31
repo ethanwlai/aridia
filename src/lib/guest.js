@@ -1,8 +1,16 @@
+import { isAppShell } from './platform';
+import { storage } from './storage';
+
 export const GUEST_FLAG_KEY = 'aridia-guest';
+
+// The app remembers guest mode across launches. The website keeps it per tab.
+function store() {
+  return isAppShell() ? storage : sessionStorage;
+}
 
 export function isGuestSession() {
   try {
-    return sessionStorage.getItem(GUEST_FLAG_KEY) === '1';
+    return store().getItem(GUEST_FLAG_KEY) === '1';
   } catch {
     return false;
   }
@@ -10,7 +18,7 @@ export function isGuestSession() {
 
 export function setGuestSession() {
   try {
-    sessionStorage.setItem(GUEST_FLAG_KEY, '1');
+    store().setItem(GUEST_FLAG_KEY, '1');
   } catch {
     // ignore quota / private mode
   }
@@ -19,6 +27,7 @@ export function setGuestSession() {
 export function clearGuestSession() {
   try {
     sessionStorage.removeItem(GUEST_FLAG_KEY);
+    storage.removeItem(GUEST_FLAG_KEY);
   } catch {
     // ignore
   }
@@ -27,6 +36,6 @@ export function clearGuestSession() {
 export const SHOW_LANDING_EVENT = 'aridia-show-landing';
 
 export function requestShowLanding() {
-  clearGuestSession();
+  if (!isAppShell()) clearGuestSession();
   window.dispatchEvent(new Event(SHOW_LANDING_EVENT));
 }

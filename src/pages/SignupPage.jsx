@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { isVerifiedUser } from '../lib/authErrors';
+import { AUTH_UNAVAILABLE, EMAIL_NOT_SENT, MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT, isVerifiedUser } from '../lib/authErrors';
+import { MINIMUM_AGE } from '../lib/ageCheck';
+import SocialSignIn, { LegalLinks } from '../components/SocialSignIn';
 import './AuthPages.css';
 
 export default function SignupPage() {
-  const { user, loading, configured, passwordRecovery, signUp, signInWithGoogle, resendConfirmation } = useAuth();
+  const { user, loading, configured, passwordRecovery, signUp, resendConfirmation } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -40,8 +42,8 @@ export default function SignupPage() {
     setInfo('');
     setShowSignIn(false);
     setCanResend(false);
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setError(PASSWORD_TOO_SHORT);
       return;
     }
     if (password !== confirm) {
@@ -63,7 +65,9 @@ export default function SignupPage() {
         return;
       }
       setCanResend(true);
-      setError('Verification email was not sent. Check the Supabase Auth logs and SMTP settings, then try again.');
+      setError(import.meta.env.DEV
+        ? 'Verification email was not sent. Check the Supabase Auth logs and SMTP settings, then try again.'
+        : EMAIL_NOT_SENT);
     } catch (err) {
       setError(err.message || 'Could not create an account.');
       setShowSignIn(err.code === 'email_exists' || err.code === 'user_already_exists');
@@ -87,17 +91,6 @@ export default function SignupPage() {
     }
   };
 
-  const handleGoogle = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setError(err.message || 'Google sign-in failed.');
-      setSubmitting(false);
-    }
-  };
-
   return (
     <div className="auth-page">
       <div className="auth-card">
@@ -105,7 +98,7 @@ export default function SignupPage() {
         <p className="auth-lead">Local tasks and events on this device will be saved to your new account.</p>
         {!configured && (
           <p className="auth-error">
-            Authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.
+            {AUTH_UNAVAILABLE}
           </p>
         )}
         <form className="auth-form" onSubmit={handleSubmit}>
@@ -127,7 +120,7 @@ export default function SignupPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={MIN_PASSWORD_LENGTH}
             />
           </label>
           <label className="auth-label">
@@ -138,7 +131,7 @@ export default function SignupPage() {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               required
-              minLength={6}
+              minLength={MIN_PASSWORD_LENGTH}
             />
           </label>
           {error && (
@@ -157,14 +150,15 @@ export default function SignupPage() {
             {submitting ? 'Creating account…' : 'Create account'}
           </button>
         </form>
-        <div className="auth-divider">or</div>
-        <button className="auth-google" type="button" onClick={handleGoogle} disabled={submitting || !configured}>
-          Continue with Google
-        </button>
+        <SocialSignIn disabled={submitting || !configured} setSubmitting={setSubmitting} setError={setError} />
+        <p className="auth-fineprint">
+          You must be {MINIMUM_AGE} or older to create an account. See our <Link to="/privacy">Privacy Policy</Link>.
+        </p>
         <p className="auth-switch">
           Already have an account? <Link to="/login">Sign in</Link>
         </p>
         <Link className="auth-back" to="/">Back</Link>
+        <LegalLinks />
       </div>
     </div>
   );

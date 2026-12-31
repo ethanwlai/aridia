@@ -3,6 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import {
+  AUTH_UNAVAILABLE,
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_TOO_SHORT,
+  openedFromAppEmail,
   readAuthCallbackParams,
   recoveryErrorMessage,
   toAuthError,
@@ -30,6 +34,7 @@ export default function ResetPasswordPage() {
   } = useAuth();
   const navigate = useNavigate();
   const [params] = useState(readAuthCallbackParams);
+  const [fromApp] = useState(openedFromAppEmail);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [linkError, setLinkError] = useState(() => (
@@ -55,7 +60,7 @@ export default function ResetPasswordPage() {
       return undefined;
     }
     if (!supabase) {
-      setLinkError('Authentication is not configured.');
+      setLinkError(AUTH_UNAVAILABLE);
       setVerifying(false);
       return undefined;
     }
@@ -89,18 +94,18 @@ export default function ResetPasswordPage() {
   }, [loading, verifying, passwordRecovery, user, pendingCallback]);
 
   useEffect(() => {
-    if (!saved) return undefined;
+    if (!saved || fromApp) return undefined;
     const timer = window.setTimeout(() => {
       navigate('/login', { replace: true });
     }, 1600);
     return () => window.clearTimeout(timer);
-  }, [saved, navigate]);
+  }, [saved, navigate, fromApp]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setFormError('');
-    if (password.length < 6) {
-      setFormError('Password must be at least 6 characters.');
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setFormError(PASSWORD_TOO_SHORT);
       return;
     }
     if (password !== confirm) {
@@ -146,8 +151,17 @@ export default function ResetPasswordPage() {
       <div className="auth-page">
         <div className="auth-card">
           <h1>Password updated</h1>
-          <p className="auth-lead">Your password was changed. Sign in with your new password.</p>
-          <Link className="auth-primary auth-primary-link" to="/login">Sign in</Link>
+          {fromApp ? (
+            <>
+              <p className="auth-lead">Your password was changed. Return to the Aridia app and sign in with your new password.</p>
+              <p className="auth-switch"><Link to="/login">Sign in on the web instead</Link></p>
+            </>
+          ) : (
+            <>
+              <p className="auth-lead">Your password was changed. Sign in with your new password.</p>
+              <Link className="auth-primary auth-primary-link" to="/login">Sign in</Link>
+            </>
+          )}
         </div>
       </div>
     );
@@ -163,9 +177,10 @@ export default function ResetPasswordPage() {
           </p>
           {!configured && (
             <p className="auth-error">
-              Authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.
+              {AUTH_UNAVAILABLE}
             </p>
           )}
+          {fromApp && <p className="auth-lead">Return to the Aridia app to request a new link.</p>}
           <Link className="auth-primary auth-primary-link" to="/forgot-password">Request a new link</Link>
           <p className="auth-switch">
             <Link to="/login">Sign in</Link>
@@ -182,7 +197,7 @@ export default function ResetPasswordPage() {
         <p className="auth-lead">Enter a new password for your Aridia account.</p>
         {!configured && (
           <p className="auth-error">
-            Authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.
+            {AUTH_UNAVAILABLE}
           </p>
         )}
         <form className="auth-form" onSubmit={handleSubmit}>
@@ -194,7 +209,7 @@ export default function ResetPasswordPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={MIN_PASSWORD_LENGTH}
             />
           </label>
           <label className="auth-label">
@@ -205,7 +220,7 @@ export default function ResetPasswordPage() {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               required
-              minLength={6}
+              minLength={MIN_PASSWORD_LENGTH}
             />
           </label>
           {formError && <p className="auth-error">{formError}</p>}

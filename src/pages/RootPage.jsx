@@ -3,7 +3,9 @@ import App from '../App';
 import { useAuth } from '../context/AuthContext';
 import { isRecoveryCallback, isVerifiedUser, readAuthCallbackParams } from '../lib/authErrors';
 import { isGuestSession, setGuestSession, SHOW_LANDING_EVENT } from '../lib/guest';
+import { isAppShell } from '../lib/platform';
 import LandingPage from './LandingPage';
+import WelcomePage from './WelcomePage';
 
 function recoveryResetHref() {
   if (typeof window === 'undefined') return '';
@@ -57,6 +59,16 @@ export default function RootPage() {
 
   if (!forceLanding && (isVerifiedUser(user) || guest)) {
     return <App />;
+  }
+
+  if (isAppShell()) {
+    return (
+      <WelcomePage
+        onContinueAsGuest={continueAsGuest}
+        onOpenCalendar={isVerifiedUser(user) ? openCalendar : undefined}
+        returning={isGuestSession()}
+      />
+    );
   }
 
   return (

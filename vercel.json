@@ -1,6 +1,16 @@
 {
+  "headers": [
+    {
+      "source": "/.well-known/apple-app-site-association",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" }
+      ]
+    }
+  ],
   "rewrites": [
+    { "source": "/.well-known/apple-app-site-association", "destination": "/api/apple-app-site-association" },
     { "source": "/api/weather", "destination": "/api/weather" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/api/geocode", "destination": "/api/geocode" },
+    { "source": "/((?!api/|\\.well-known/apple-app-site-association).*)", "destination": "/index.html" }
   ]
 }

@@ -29,7 +29,7 @@ const MotivationSlider = ({ motivation, setMotivation }) => {
     }
   };
 
-  const handleMouseDown = (e) => {
+  const handleMouseDown = (_e) => {
     setIsDragging(true);
     setDragValue(motivation);
   };

@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
+import { storage } from './storage';
 
 export const TASKS_STORAGE_KEY = 'aridia-tasks';
-export const PENDING_AUTH_KEY = 'aridia-pending-auth';
 export const CONFLICT_CHOICE_KEY = 'aridia-conflict-choice';
 
 /** Ids from the old in-memory demo. Never treat them as a person's calendar. */
@@ -33,8 +33,8 @@ function withoutDemoItems(items) {
   const real = items.filter((item) => !(typeof item?.id === 'string' && item.id.startsWith(DEMO_ID_PREFIX)));
   if (real.length !== items.length) {
     try {
-      if (real.length === 0) localStorage.removeItem(TASKS_STORAGE_KEY);
-      else localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(real));
+      if (real.length === 0) storage.removeItem(TASKS_STORAGE_KEY);
+      else storage.setItem(TASKS_STORAGE_KEY, JSON.stringify(real));
     } catch {
       // ignore quota / private mode
     }
@@ -49,7 +49,7 @@ export function loadLocalTasks() {
 /** Items actually written to this device. Demo seed rows are discarded. */
 export function loadSavedLocalTasks() {
   try {
-    const saved = localStorage.getItem(TASKS_STORAGE_KEY);
+    const saved = storage.getItem(TASKS_STORAGE_KEY);
     if (!saved) return [];
     const parsed = JSON.parse(saved);
     return withoutDemoItems(parsed);
@@ -60,7 +60,16 @@ export function loadSavedLocalTasks() {
 
 export function saveLocalTasks(tasks) {
   try {
-    localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+    storage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearConflictChoice() {
+  try {
+    storage.removeItem(CONFLICT_CHOICE_KEY);
   } catch {
     // ignore quota / private mode
   }
@@ -68,7 +77,7 @@ export function saveLocalTasks(tasks) {
 
 export function rememberConflictChoice(userId, choice) {
   try {
-    localStorage.setItem(CONFLICT_CHOICE_KEY, JSON.stringify({ userId, choice }));
+    storage.setItem(CONFLICT_CHOICE_KEY, JSON.stringify({ userId, choice }));
   } catch {
     // ignore quota / private mode
   }
@@ -76,7 +85,7 @@ export function rememberConflictChoice(userId, choice) {
 
 export function readConflictChoice(userId) {
   try {
-    const raw = localStorage.getItem(CONFLICT_CHOICE_KEY);
+    const raw = storage.getItem(CONFLICT_CHOICE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed?.userId === userId ? parsed.choice : null;
@@ -86,33 +95,7 @@ export function readConflictChoice(userId) {
 }
 
 export function clearLocalTasks() {
-  localStorage.removeItem(TASKS_STORAGE_KEY);
-}
-
-export function consumePendingAuth() {
-  try {
-    const pending = sessionStorage.getItem(PENDING_AUTH_KEY);
-    if (pending) sessionStorage.removeItem(PENDING_AUTH_KEY);
-    return pending;
-  } catch {
-    return null;
-  }
-}
-
-export function markPendingAuth(kind) {
-  try {
-    sessionStorage.setItem(PENDING_AUTH_KEY, kind);
-  } catch {
-    // ignore quota / private mode
-  }
-}
-
-export function clearPendingAuth() {
-  try {
-    sessionStorage.removeItem(PENDING_AUTH_KEY);
-  } catch {
-    // ignore
-  }
+  storage.removeItem(TASKS_STORAGE_KEY);
 }
 
 export function toRow(item, userId, { newId = false } = {}) {
@@ -156,15 +139,50 @@ export function fromRow(row) {
   };
 }
 
+function raise({ error, status }) {
+  if (error) {
+    if (status !== undefined && error.status === undefined) {
+      try { error.status = status; } catch { /* frozen */ }
+    }
+    throw error;
+  }
+}
+
+const PAGE_SIZE = 1000;
+
 export async function fetchCloudItems(userId) {
   if (!supabase || !userId) return [];
-  const { data, error } = await supabase
-    .from('items')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: true });
-  if (error) throw error;
-  return (data || []).map(fromRow);
+  const rows = [];
+  // Supabase caps each response at 1000 rows.
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const result = await supabase
+      .from('items')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    raise(result);
+    const page = result.data || [];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) break;
+  }
+  return rows.map(fromRow);
+}
+
+/** Idempotent write used by the sync queue. */
+export async function upsertCloudItem(item, userId) {
+  if (!supabase) return;
+  raise(await supabase.from('items').upsert(toRow(item, userId), { onConflict: 'id' }));
+}
+
+/** Updates an existing row. Resolves false when the row no longer exists. */
+export async function patchCloudItem(item, userId) {
+  if (!supabase) return true;
+  const row = toRow(item, userId);
+  const result = await supabase.from('items').update(row).eq('id', row.id).eq('user_id', userId).select('id');
+  raise(result);
+  return (result.data || []).length > 0;
 }
 
 export async function insertCloudItem(item, userId) {
@@ -196,18 +214,26 @@ export async function updateCloudItem(item, userId) {
 export async function deleteCloudItem(itemId, userId) {
   if (!supabase || !userId) return;
   if (!isUuid(itemId)) return;
-  const { error } = await supabase
+  raise(await supabase
     .from('items')
     .delete()
     .eq('id', itemId)
-    .eq('user_id', userId);
-  if (error) throw error;
+    .eq('user_id', userId));
+}
+
+async function deleteCloudIds(userId, ids) {
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { error } = await supabase.from('items').delete().eq('user_id', userId).in('id', chunk);
+    if (error) throw error;
+  }
 }
 
 export async function uploadLocalItems(items, userId) {
-  const rows = items.map((item) => toRow(item, userId, { newId: true }));
+  // Keep existing UUIDs so a retry upserts the same rows instead of inserting copies.
+  const rows = items.map((item) => toRow(item, userId, { newId: !isUuid(item.id) }));
   if (!supabase || !rows.length) return rows.map((row) => fromRow(row));
-  const { data, error } = await supabase.from('items').insert(rows).select();
+  const { data, error } = await supabase.from('items').upsert(rows, { onConflict: 'id' }).select();
   if (error) throw error;
   return (data || []).map(fromRow);
 }
@@ -218,9 +244,6 @@ export async function replaceCloudWithLocal(items, userId) {
   const keep = new Set(uploaded.map((item) => item.id));
   const existing = await fetchCloudItems(userId);
   const staleIds = existing.map((item) => item.id).filter((id) => id && !keep.has(id));
-  if (staleIds.length) {
-    const { error } = await supabase.from('items').delete().eq('user_id', userId).in('id', staleIds);
-    if (error) throw error;
-  }
+  if (staleIds.length) await deleteCloudIds(userId, staleIds);
   return uploaded;
 }

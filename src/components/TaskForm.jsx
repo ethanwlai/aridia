@@ -1,4 +1,6 @@
+import { showAlert } from '../lib/dialog';
 // src/components/TaskForm.jsx - Updated for debugging
+import { storage } from '../lib/storage';
 import React, { useState, useRef, forwardRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import DatePicker from 'react-datepicker';
@@ -66,13 +68,13 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   const circleRef = useRef(null);
 
   const [position, setPosition] = useState(null);
-  const [flippedX, setFlippedX] = useState(false);
-  const [flippedY, setFlippedY] = useState(false);
+  const [, setFlippedX] = useState(false);
+  const [, setFlippedY] = useState(false);
   const pickerRef = useRef(null);
-  const [pendingHour, setPendingHour] = useState(selectedHour);
-  const [pendingMinute, setPendingMinute] = useState(selectedMinute);
+  const [, setPendingHour] = useState(selectedHour);
+  const [, setPendingMinute] = useState(selectedMinute);
   const [hoveredValue, setHoveredValue] = useState(null);
-  const [hoveredPosition, setHoveredPosition] = useState(null); // For visual feedback
+  const [, setHoveredPosition] = useState(null); // For visual feedback
   const [lastDraggedMinute, setLastDraggedMinute] = useState(null); // Track last dragged minute
   // Simplified validation states
   const [hourInputError, setHourInputError] = useState(false);
@@ -80,7 +82,7 @@ const CircularTimePicker = ({ value, onChange, onClose, anchorRef, open, timePic
   const [hourInputFocused, setHourInputFocused] = useState(false);
   const [minuteInputFocused, setMinuteInputFocused] = useState(false);
   // Simplified interaction tracking - single object instead of multiple booleans
-  const [interactionState, setInteractionState] = useState({
+  const [, setInteractionState] = useState({
     hasUserInput: false,
     isAutomatic: false
   });
@@ -782,7 +784,7 @@ const TASKFORM_THEMES = {
   },
 };
 
-const DatePillsInput = forwardRef(({ value, onClick, isDatePickerOpen, onChange, placeholder, onBlur, hasError, onAutoComplete, palette = TASKFORM_THEMES.dashboard }, ref) => {
+const DatePillsInput = forwardRef(({ value, onClick, onChange, placeholder, onBlur, hasError, onAutoComplete, palette = TASKFORM_THEMES.dashboard }, ref) => {
   const handleClick = (e) => {
     // Call the onClick prop that DatePicker expects
     if (onClick) {
@@ -1268,14 +1270,6 @@ const TaskForm = ({
     setDateInputError(false);
   };
 
-  const formatDateForInput = (date) => {
-    if (!date) return '';
-    const d = new Date(date);
-    if (isNaN(d.getTime())) return '';
-    // Use local date methods to avoid timezone issues
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-
   const formatDateForDisplay = (date) => {
     if (!date) return '';
     const d = new Date(date);
@@ -1331,7 +1325,7 @@ const TaskForm = ({
     if (!inputValue) return null;
 
     // Remove all non-numeric characters except slashes
-    const cleanInput = inputValue.replace(/[^\d\/]/g, '');
+    const cleanInput = inputValue.replace(/[^\d/]/g, '');
     
     // Handle different input patterns
     const patterns = [
@@ -1413,41 +1407,6 @@ const TaskForm = ({
     const formattedInput = autoFormatDateInput(inputValue);
     setDateInputValue(formattedInput);
     setDateInputError(false);
-  };
-
-  const autoCompleteDate = () => {
-    if (dateInputValue && dateInputValue.includes('/')) {
-      const parts = dateInputValue.split('/');
-      
-      // Only auto-complete when there are exactly 3 parts
-      if (parts.length === 3) {
-        let [month, day, year] = parts;
-        
-        // Add leading zeros to month and day
-        month = month.padStart(2, '0');
-        day = day.padStart(2, '0');
-        
-        // Convert any year to 4-digit year (add 2000 to any year)
-        if (year.length === 1) {
-          year = '200' + year;
-        } else if (year.length === 2) {
-          year = '20' + year;
-        } else if (year.length === 3) {
-          year = '2' + year;
-        }
-        
-        const autoCompletedDate = `${month}/${day}/${year}`;
-        setDateInputValue(autoCompletedDate);
-        
-        // Try to parse the auto-completed date
-        const parsedDate = parseDateFromInput(autoCompletedDate);
-        if (parsedDate) {
-          setDeadline(formatDateForInputFromLocal(parsedDate));
-        } else {
-          setDeadline('');
-        }
-      }
-    }
   };
 
   const autoCompleteDateWithValue = (inputValue) => {
@@ -1682,19 +1641,19 @@ const TaskForm = ({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim() || !parseDeadlineKey(deadline)) {
-      alert(`Please enter a ${creationType} name and valid deadline.`);
+      showAlert(`Please enter a ${creationType} name and valid deadline.`);
       return;
     }
 
     if (creationType === 'event') {
       if (!isValidDate(startTime) || !isValidDate(endTime)) {
-        alert("Please select both start and end times for the event.");
+        showAlert("Please select both start and end times for the event.");
         return;
       }
       const startLabel = formatTime(startTime, '24');
       const endLabel = formatTime(endTime, '24');
       if (startLabel === endLabel) {
-        alert('Start and end time need to be different.');
+        showAlert('Start and end time need to be different.');
         return;
       }
       const [startHour, startMinute] = startLabel.split(':').map(Number);
@@ -1746,16 +1705,6 @@ const TaskForm = ({
     resetForm();
   };
 
-  const getTaskTypeColor = (type) => {
-    switch (type) {
-      case 'Work': return '#ff6b81'; // light red
-      case 'School': return '#4fc3f7'; // blue
-      case 'Extra': return '#ffb86b'; // orange
-      case 'Entertainment': return '#00bfae'; // teal
-      default: return '#a084e8'; // purple
-    }
-  };
-
   const getEnergyColor = (level) => {
     switch (level) {
       case 1: return '#4c1d95'; // dark purple
@@ -1783,7 +1732,7 @@ const TaskForm = ({
     if (!name.trim()) return null;
     
     try {
-      const userPreferences = JSON.parse(localStorage.getItem('aridia-task-preferences') || '{}');
+      const userPreferences = JSON.parse(storage.getItem('aridia-task-preferences') || '{}');
       const nameLower = name.toLowerCase();
       
       // Find the best matching task name (partial match)
@@ -1825,7 +1774,7 @@ const TaskForm = ({
     if (!name.trim()) return;
     
     try {
-      const userPreferences = JSON.parse(localStorage.getItem('aridia-task-preferences') || '{}');
+      const userPreferences = JSON.parse(storage.getItem('aridia-task-preferences') || '{}');
       
       // Save current values for this task name
       userPreferences[name.trim()] = {
@@ -1844,7 +1793,7 @@ const TaskForm = ({
         }
       });
       
-      localStorage.setItem('aridia-task-preferences', JSON.stringify(userPreferences));
+      storage.setItem('aridia-task-preferences', JSON.stringify(userPreferences));
     } catch (error) {
       console.error('Error saving personalized defaults:', error);
     }
@@ -1864,7 +1813,7 @@ const TaskForm = ({
   };
 
   // Energy slider drag handlers
-  const handleEnergyMouseDown = (e) => {
+  const handleEnergyMouseDown = (_e) => {
     setIsDraggingEnergy(true);
     setDragEnergyValue(energy);
   };
@@ -1894,7 +1843,7 @@ const TaskForm = ({
   };
 
   // Priority slider drag handlers
-  const handlePriorityMouseDown = (e) => {
+  const handlePriorityMouseDown = (_e) => {
     setIsDraggingPriority(true);
     setDragPriorityValue(priority);
   };
@@ -2297,7 +2246,7 @@ const TaskForm = ({
                     document.activeElement.blur();
                   }
                 }}
-                onSelect={(date) => {
+                onSelect={() => {
                   if (!isDraggingDate) {
                     setIsDatePickerOpen(false);
                   }

@@ -1,3 +1,4 @@
+import { storage } from '../lib/storage';
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import aridiaLogo from '../assets/aridia-logo.png';
 import { requestShowLanding } from '../lib/guest';
@@ -119,7 +120,7 @@ const CalendarHeader = ({
 
   // Load recent searches from localStorage
   useEffect(() => {
-    const saved = localStorage.getItem('aridia-recent-searches');
+    const saved = storage.getItem('aridia-recent-searches');
     if (saved) {
       try {
         setRecentSearches(JSON.parse(saved));
@@ -128,7 +129,7 @@ const CalendarHeader = ({
       }
     }
 
-    const savedPopular = localStorage.getItem('aridia-popular-searches');
+    const savedPopular = storage.getItem('aridia-popular-searches');
     if (savedPopular) {
       try {
         setPopularSearches(JSON.parse(savedPopular));
@@ -144,13 +145,13 @@ const CalendarHeader = ({
     
     const updated = [query, ...recentSearches.filter(s => s !== query)].slice(0, 10);
     setRecentSearches(updated);
-    localStorage.setItem('aridia-recent-searches', JSON.stringify(updated));
+    storage.setItem('aridia-recent-searches', JSON.stringify(updated));
 
     // Update popular searches
     const updatedPopular = { ...popularSearches };
     updatedPopular[query] = (updatedPopular[query] || 0) + 1;
     setPopularSearches(updatedPopular);
-    localStorage.setItem('aridia-popular-searches', JSON.stringify(updatedPopular));
+    storage.setItem('aridia-popular-searches', JSON.stringify(updatedPopular));
   };
 
   // Search function

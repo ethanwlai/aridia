@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { availableTextWidth, findWeekBlock } from '../utils/blockTextGutter';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { availableTextWidths, findWeekBlock, observeSharedResize, subscribeWindowResize } from '../utils/blockTextGutter';
 import {
   blockContentBottom,
-  countWrappedLines,
   lineClampStyle,
   linesThatFit,
+  readBlockBox,
   readLineHeight,
+  requestWrappedLines,
 } from '../utils/blockTextClamp';
 
 const STACK_GAP = 2;
@@ -14,14 +15,15 @@ const STACK_GAP = 2;
  * Space this label may use inside its block.
  * Several labels in one block split the content box evenly.
  */
-function labelBudget(block, titleEl) {
-  const fromTitle = blockContentBottom(block) - titleEl.getBoundingClientRect().top;
+function labelBudget(block, titleEl, box) {
+  const titleTop = titleEl.getBoundingClientRect().top;
+  const fromTitle = blockContentBottom(block, box?.rect, box?.computedStyle) - titleTop;
   const labels = block.querySelectorAll('.stacked-block-label');
   if (labels.length <= 1) return Math.max(0, fromTitle);
-  const cs = getComputedStyle(block);
-  const padTop = parseFloat(cs.paddingTop) || 0;
-  const padBottom = parseFloat(cs.paddingBottom) || 0;
-  const share = (block.clientHeight - padTop - padBottom) / labels.length;
+  const padTop = box?.padTop ?? (parseFloat(getComputedStyle(block).paddingTop) || 0);
+  const padBottom = box?.padBottom ?? (parseFloat(getComputedStyle(block).paddingBottom) || 0);
+  const clientHeight = box?.clientHeight ?? block.clientHeight;
+  const share = (clientHeight - padTop - padBottom) / labels.length;
   return Math.max(0, Math.min(fromTitle, share));
 }
 
@@ -31,7 +33,7 @@ function labelBudget(block, titleEl) {
  * wrapped text is taller than the block. The time line is hidden when
  * there is not a full line left under the title.
  */
-export default function StackedBlockLabel({
+function StackedBlockLabel({
   title,
   timeText,
   titleClassName = 'task-text-element',
@@ -44,6 +46,7 @@ export default function StackedBlockLabel({
   const localTitleRef = useRef(null);
   const probeRef = useRef(null);
   const timeElRef = useRef(null);
+  const measureRef = useRef(null);
   const [showTime, setShowTime] = useState(Boolean(timeText));
   const [titleMaxWidth, setTitleMaxWidth] = useState(null);
   const [timeMaxWidth, setTimeMaxWidth] = useState(null);
@@ -58,8 +61,9 @@ export default function StackedBlockLabel({
       const weekBlock = findWeekBlock(root);
       const titleEl = localTitleRef.current;
       const timeEl = timeElRef.current;
-      const nextTitle = weekBlock && titleEl ? availableTextWidth(titleEl, weekBlock) : null;
-      const nextTime = weekBlock && timeEl ? availableTextWidth(timeEl, weekBlock) : null;
+      const [nextTitle, nextTime] = weekBlock
+        ? availableTextWidths(weekBlock, [titleEl, timeEl])
+        : [null, null];
       setTitleMaxWidth((prev) => (prev === nextTitle ? prev : nextTitle));
       setTimeMaxWidth((prev) => (prev === nextTime ? prev : nextTime));
     };
@@ -71,57 +75,63 @@ export default function StackedBlockLabel({
       if (!block || !titleEl) return;
 
       const titleLine = readLineHeight(titleEl);
-      const available = labelBudget(block, titleEl);
+      const box = readBlockBox(block);
+      const available = labelBudget(block, titleEl, box);
       const probe = probeRef.current;
       const timeLine = probe ? Math.max(probe.offsetHeight, readLineHeight(probe)) : 0;
       const reserveTime = Boolean(timeText) && timeLine > 0
         && available + 0.5 >= titleLine + timeLine + STACK_GAP;
       const titleBudget = reserveTime ? available - timeLine - STACK_GAP : available;
       const maxTitleLines = linesThatFit(titleBudget, titleLine);
-      const naturalTitleLines = countWrappedLines(titleEl, titleLine);
-      const usedTitleLines = Math.min(naturalTitleLines, maxTitleLines);
 
       setShowTime((prev) => (prev === reserveTime ? prev : reserveTime));
       setTitleLines((prev) => (prev === maxTitleLines ? prev : maxTitleLines));
 
       if (!reserveTime) return;
-      const timeEl = timeElRef.current;
-      const timeLineHeight = timeEl ? readLineHeight(timeEl) : timeLine;
-      const timeBudget = available - usedTitleLines * titleLine - STACK_GAP;
-      const maxTimeLines = linesThatFit(timeBudget, timeLineHeight);
-      setTimeLines((prev) => (prev === maxTimeLines ? prev : maxTimeLines));
+      requestWrappedLines(titleEl, titleLine, (naturalTitleLines) => {
+        const usedTitleLines = Math.min(naturalTitleLines, maxTitleLines);
+        const timeEl = timeElRef.current;
+        const timeLineHeight = timeEl ? readLineHeight(timeEl) : timeLine;
+        const timeBudget = available - usedTitleLines * titleLine - STACK_GAP;
+        const maxTimeLines = linesThatFit(timeBudget, timeLineHeight);
+        setTimeLines((prev) => (prev === maxTimeLines ? prev : maxTimeLines));
+      });
     };
 
+    measureRef.current = measure;
+    measure();
+  }, [title, timeText, blockSelector, showTime]);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+
+    const measure = () => measureRef.current?.();
     const onHoverChange = () => {
       requestAnimationFrame(measure);
     };
 
-    measure();
     const weekBlock = findWeekBlock(root);
-    const ro = typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => measure())
-      : null;
-    if (ro) {
-      ro.observe(root);
-      const block = root.closest(blockSelector);
-      if (block) ro.observe(block);
-      if (localTitleRef.current) ro.observe(localTitleRef.current);
-    }
+    const block = root.closest(blockSelector);
+    const unobserve = observeSharedResize(
+      [root, block, localTitleRef.current],
+      measure,
+    );
     weekBlock?.addEventListener('mouseenter', onHoverChange);
     weekBlock?.addEventListener('mouseleave', onHoverChange);
     const mo = weekBlock && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(() => measure())
       : null;
     mo?.observe(weekBlock, { subtree: true, attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('resize', measure);
+    const unsubscribeResize = subscribeWindowResize(measure);
     return () => {
-      ro?.disconnect();
+      unobserve();
       mo?.disconnect();
       weekBlock?.removeEventListener('mouseenter', onHoverChange);
       weekBlock?.removeEventListener('mouseleave', onHoverChange);
-      window.removeEventListener('resize', measure);
+      unsubscribeResize();
     };
-  }, [title, timeText, blockSelector, showTime]);
+  }, [title, timeText, blockSelector]);
 
   const tip = timeText ? `${title} · ${timeText}` : title;
 
@@ -202,3 +212,5 @@ export default function StackedBlockLabel({
     </div>
   );
 }
+
+export default memo(StackedBlockLabel);

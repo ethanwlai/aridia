@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useSwipeDismiss } from '../hooks/useSwipe';
 import './CreateSheet.css';
 
 function sheetMaxHeight(peek) {
@@ -255,6 +256,8 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
     };
   }, [open, centered, peek]);
 
+  useSwipeDismiss(sheetRef, { enabled: open, onDismiss: onClose });
+
   if (!visible) return null;
 
   const useCenter = centered && !peek;
@@ -290,7 +293,12 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
               {sheetBody}
             </div>
           </div>
-        ) : sheetBody}
+        ) : (
+          <>
+            {peek && <div className="sheet-grabber" aria-hidden="true" />}
+            {sheetBody}
+          </>
+        )}
       </div>
     </div>,
     document.body

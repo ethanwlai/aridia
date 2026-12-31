@@ -1,6 +1,6 @@
-﻿import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'; 
+﻿import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react'; 
 import '../index.css';
-import { startOfWeek, addDays, format, subDays, isSameDay, isBefore, isAfter, min as dateMin, max as dateMax } from 'date-fns';
+import { addDays, format, isSameDay } from 'date-fns';
 import TaskCreationCard from './TaskCreationCard';
 import TaskForm from './TaskForm';
 import TaskActionsDropdown from './TaskActionsDropdown';
@@ -9,7 +9,8 @@ import StackedBlockLabel from './StackedBlockLabel';
 import NowMarker from './NowMarker';
 import CreateSheet from './CreateSheet';
 import CalendarViewNav from './CalendarViewNav';
-import { assignOverlapLanes, getLanedBlockBounds, BLOCK_V_GAP, formatShortTimeRange, SHORT_BLOCK, getItemColor, snapMinutes, getItemDurationMinutes, formatMinutes, timeUpdatesForDrop, toggleCalendarHighlight, isCalendarHighlighted, startOfDay, scrollHighlightedIntoView, highlightedTaskSelector } from '../utils/calendarItems';
+import { assignOverlapLanes, getLanedBlockBounds, BLOCK_V_GAP, formatShortTimeRange, SHORT_BLOCK, getItemColor, snapMinutes, getItemDurationMinutes, formatMinutes, timeUpdatesForDrop, toggleCalendarHighlight, isCalendarHighlighted, startOfDay, scrollHighlightedIntoView, highlightedTaskSelector, collectVisibleWeekBlocks, groupWeekDayBlocks } from '../utils/calendarItems';
+import { flushWrappedLineMeasurements } from '../utils/blockTextClamp';
 import { useLayoutMode } from '../hooks/useLayoutMode';
 import { BASE_HOUR_HEIGHT, useCalendarPinchZoom } from '../hooks/useCalendarPinchZoom';
 
@@ -23,6 +24,7 @@ window.globalDragState = window.globalDragState || {
 };
 
 const hours = Array.from({ length: 24 }, (_, i) => i);
+const HOUR_LABELS = hours.map((hour) => format(new Date(0, 0, 0, hour), 'h aa'));
 const SNAP_MINUTES = 5;
 const DRAG_ARM_THRESHOLD = 6;
 const COMPACT_DRAG_SNAP_MINUTES = 15;
@@ -201,7 +203,7 @@ function snapTotalMinutes(hour, minute, snapStep = SNAP_MINUTES) {
   };
 }
 
-function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, onUpdateStatus, onUpdateTask, centerDay, setCenterDay, highlightedItem, onHighlightItem, isNavigating = false, searchResults = null, onAutoSchedule, onQuickMove, onExtendDuration, clearActiveBlockTrigger, isQuickMoving, onEdit, focusNowToken = 0, locateToken = 0 }) {
+function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTask, centerDay, setCenterDay, highlightedItem, onHighlightItem, isNavigating = false, onAutoSchedule, onQuickMove, onExtendDuration, clearActiveBlockTrigger, isQuickMoving, onEdit, focusNowToken = 0, locateToken = 0 }) {
   const { isCompact, isCoarse } = useLayoutMode();
   const condensedWeek = isCompact;
   const tapToCreate = isCompact || isCoarse;
@@ -237,7 +239,11 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
   }, [condensedWeek, TIME_COL_WIDTH]);
 
   // Generate rolling 7-day window with centerDay as the third column (index 2)
-  const days = Array.from({ length: 7 }, (_, i) => addDays(centerDay, i - 2));
+  const centerDayMs = centerDay?.getTime?.() ?? 0;
+  const days = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDays(centerDay, i - 2)),
+    [centerDay, centerDayMs],
+  );
   const [cardPos, setCardPos] = useState(null); // {x, y, flippedX, flippedY} or null
   const [cardKey, setCardKey] = useState(0); // Key to force component reset
   const [createGesture, setCreateGesture] = useState(null);
@@ -251,8 +257,8 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
   const pendingClickTimerRef = useRef(null);
   const pendingClickSeqRef = useRef(0);
   const cardRef = useRef();
-  const [cardWidth, setCardWidth] = useState(0);
-  const [cardHeight, setCardHeight] = useState(0);
+  const [, setCardWidth] = useState(0);
+  const [, setCardHeight] = useState(0);
   const [createViewportTick, setCreateViewportTick] = useState(0);
   // Ref to store the closeDatePicker method
   const closeDatePickerRef = useRef(null);
@@ -266,8 +272,6 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
     onPinchStartRef,
     ignoreScrollRef,
   });
-  // State for debug red dot
-  const [debugDot, setDebugDot] = useState(null);
   // Track if user has scrolled
   const [userHasScrolled, setUserHasScrolled] = useState(false);
   // Replace activeFrontHighlight state with activeBlockKey
@@ -1206,7 +1210,6 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
     // Try to center the priority column, ensuring it's always visible
     // Calculate how many columns can fit on each side
     const colsBefore = Math.floor((visibleCols - 1) / 2);
-    const colsAfter = Math.ceil((visibleCols - 1) / 2);
     
     // Start from priority column, trying to center it
     colStart = Math.max(0, priorityCol - colsBefore);
@@ -1229,7 +1232,15 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
 
   // Calculate the number of visible columns (including time column)
   const numDayCols = colEnd - colStart;
-  const numGridCols = numDayCols + 1; // +1 for the time column
+  const todayColIndex = getTodayColumnIndex();
+  const weekTasksByDay = useMemo(
+    () => collectVisibleWeekBlocks(tasks, days.slice(colStart, colEnd)),
+    [tasks, days, colStart, colEnd],
+  );
+
+  useLayoutEffect(() => {
+    flushWrappedLineMeasurements();
+  });
 
   // Refactored: Efficient drag state management
   const dragTaskRef = useRef(null); // Store task data (doesn't trigger re-renders)
@@ -1663,7 +1674,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
   }, [dragState.isActive, calculatePosition, debouncedSetPosition, calculateDragPreview, handleDragScroll]);
   
   // Enable scrolling during drag by preventing the default drag behavior from blocking wheel events
-  const handleDragStart = useCallback((e) => {
+  const _handleDragStart = useCallback((e) => {
     // Allow wheel events during drag
     e.dataTransfer.effectAllowed = 'move';
   }, []);
@@ -2161,7 +2172,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
       }
     };
 
-    const finish = ({ save, clientX, clientY }) => {
+    const finish = ({ save, clientX }) => {
       if (finished) return;
       finished = true;
       cleanup();
@@ -2286,24 +2297,6 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
     };
   }, [startCustomDrag]);
 
-  // Helper: check if a block is currently happening
-  function isBlockCurrent(block) {
-    const now = new Date();
-    const [startHour, startMinute] = (block._group ? block.tasks[0].startTime : block.startTime).split(':').map(Number);
-    const [endHour, endMinute] = (block._group ? block.tasks[0].endTime : block.endTime).split(':').map(Number);
-    const start = new Date(now);
-    start.setHours(startHour, startMinute, 0, 0);
-    const end = new Date(now);
-    end.setHours(endHour, endMinute, 0, 0);
-    return now >= start && now <= end;
-  }
-
-  // Helper: check if a task is in search results
-  function isTaskInSearchResults(taskId) {
-    if (!searchResults) return false;
-    return searchResults.some(task => task.id === taskId);
-  }
-
   return (
     <div
       className={`calendar-grid ${isNavigating ? 'calendar-grid-transition' : ''}${condensedWeek ? ' calendar-grid--condensed' : ''}${(dragState.isActive || customDragState.isActive) ? ' is-dragging' : ''}`}
@@ -2320,7 +2313,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
         '--cal-hour-height': `${rowHeight}px`,
       }}
     >
-      {getTodayColumnIndex() === -1 ? (
+      {todayColIndex === -1 ? (
         <button type="button" className="overview-today-btn calendar-week-today-btn" onClick={handleGoToday}>
           Today
         </button>
@@ -2346,7 +2339,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
         <div className="day-header time-column"></div>
         {days.slice(colStart, colEnd).map((date, idx) => {
           const realIdx = colStart + idx;
-          const isToday = realIdx === getTodayColumnIndex();
+          const isToday = realIdx === todayColIndex;
           return (
             <div key={realIdx} className={isToday ? "day-header current-day-header" : "day-header"}>
               <div className={isToday ? "weekday-label" : "weekday-label"}>{format(date, condensedWeek ? 'EEEEE' : 'EEE')}</div>
@@ -2383,7 +2376,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
         onWheel={handleWheel}
       >
         <div
-          className={isNavigating ? 'calendar-grid-content-transition' : ''}
+          className={`calendar-week-grid${isNavigating ? ' calendar-grid-content-transition' : ''}`}
           style={{
             display: 'grid',
             gridTemplateColumns: `${TIME_COL_WIDTH}px repeat(${numDayCols}, 1fr)`,
@@ -2404,14 +2397,14 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
                 }}
                 onMouseDown={e => e.preventDefault()}
               >
-                {format(new Date(0, 0, 0, hour), 'h aa')}
+                {HOUR_LABELS[hour]}
               </div>
               {days.slice(colStart, colEnd).map((_, idx) => {
                 const realIdx = colStart + idx;
                 return (
                   <div 
                     key={realIdx} 
-                    className={realIdx === getTodayColumnIndex() ? "calendar-cell current-day-col" : "calendar-cell"} 
+                    className={realIdx === todayColIndex ? "calendar-cell current-day-col" : "calendar-cell"} 
                     style={{outline: 'none', userSelect: 'none', pointerEvents: 'auto'}} 
                     onMouseDown={e => e.preventDefault()} 
                     data-row={rowIdx} 
@@ -2428,7 +2421,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
         <CurrentTimeIndicator
           getCurrentTimePosition={getCurrentTimePosition}
           rowHeight={rowHeight}
-          todayColIndex={getTodayColumnIndex()}
+          todayColIndex={todayColIndex}
           colStart={colStart}
           colEnd={colEnd}
           visibleCols={visibleCols}
@@ -2495,147 +2488,18 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
 
         {/* Render time blocks for each task (absolutely positioned) */}
         {(() => {
-          // Only consider visible days for rendering blocks
-          const visibleDays = days.slice(colStart, colEnd);
-          // Group tasks by visible day index
-          const tasksByDay = visibleDays.map(day => []);
-          tasks.forEach((task, idx) => {
-            if (!task.deadline || !task.startTime || !task.endTime) return;
-
-            const startTime = task.startTime;
-            const endTime = task.endTime;
-            
-            // Parse start and end times and dates
-            const [startYear, startMonth, startDay] = task.deadline.split('-').map(Number);
-            const startDate = new Date(startYear, startMonth - 1, startDay);
-            const [startHour, startMinute] = startTime.split(':').map(Number);
-            let [endHour, endMinute] = endTime.split(':').map(Number);
-            // Use endDeadline if present (for cross-day tasks)
-            let endDate = new Date(startDate);
-            if (task.endDeadline) {
-              const [endYear, endMonth, endDay] = task.endDeadline.split('-').map(Number);
-              endDate = new Date(endYear, endMonth - 1, endDay);
-            } else if (endHour < startHour || (endHour === startHour && endMinute <= startMinute)) {
-              endDate.setDate(endDate.getDate() + 1);
-            }
-            visibleDays.forEach((dayObj, dayIdx) => {
-              // If dayObj is between startDate and endDate (inclusive)
-              const isAfterOrSameStart = dayObj >= startDate;
-              const isBeforeOrSameEnd = dayObj <= endDate;
-              if (isAfterOrSameStart && isBeforeOrSameEnd) {
-                // For the first day, use the real start time
-                // For the last day, use the real end time
-                // For middle days, use 00:00 to 23:59
-                let blockStartHour = 0, blockStartMinute = 0, blockEndHour = 23, blockEndMinute = 59;
-                if (dayObj.getTime() === startDate.getTime()) {
-                  blockStartHour = startHour;
-                  blockStartMinute = startMinute;
-                }
-                if (dayObj.getTime() === endDate.getTime()) {
-                  blockEndHour = endHour;
-                  blockEndMinute = endMinute;
-                }
-                // If this is the first day but not the last day, end at 23:59
-                if (dayObj.getTime() === startDate.getTime() && dayObj.getTime() !== endDate.getTime()) {
-                  blockEndHour = 23;
-                  blockEndMinute = 59;
-                }
-                // If this is the last day but not the first day, start at 00:00
-                if (dayObj.getTime() === endDate.getTime() && dayObj.getTime() !== startDate.getTime()) {
-                  blockStartHour = 0;
-                  blockStartMinute = 0;
-                }
-                // For middle days (not first or last), 00:00 to 23:59
-                if (dayObj.getTime() !== startDate.getTime() && dayObj.getTime() !== endDate.getTime()) {
-                  blockStartHour = 0;
-                  blockStartMinute = 0;
-                  blockEndHour = 23;
-                  blockEndMinute = 59;
-                }
-                // Push a virtual block for this day
-                tasksByDay[dayIdx].push({
-                  ...task,
-                  startTime: startTime, // Use calculated startTime
-                  endTime: endTime, // Use calculated endTime
-                  _originalIdx: idx,
-                  _multiDay: true,
-                  _blockStartHour: blockStartHour,
-                  _blockStartMinute: blockStartMinute,
-                  _blockEndHour: blockEndHour,
-                  _blockEndMinute: blockEndMinute,
-                  _blockDayObj: dayObj,
-                  _blockStartDate: startDate,
-                  _blockEndDate: endDate,
-                  _blockShowTime: `${startTime} - ${endTime}`,
-                });
-              }
-            });
-          });
+          const tasksByDay = weekTasksByDay;
+          const grid = document.querySelector('.calendar-grid');
+          let measuredColWidth = 160;
+          let measuredGrid = false;
+          if (grid) {
+            const gridRect = grid.getBoundingClientRect();
+            measuredColWidth = (gridRect.width - TIME_COL_WIDTH) / (colEnd - colStart);
+            measuredGrid = true;
+          }
           // For each visible day, sort and render blocks
           return tasksByDay.flatMap((dayTasks, dayIdx) => {
-            // Group by BOTH start and end time (string)
-            const groups = {};
-            dayTasks.forEach(task => {
-              const key = `${task.startTime}|${task.endTime}`;
-              if (!groups[key]) groups[key] = [];
-              groups[key].push(task);
-            });
-            // For each group, sort by creation order (older first)
-            const blocks = [];
-            Object.values(groups).forEach(group => {
-              if (group.length === 1) {
-                blocks.push(group[0]);
-              } else {
-                // Only group if ALL start and end times are the same
-                const allSameTime = group.every(t => t.startTime === group[0].startTime && t.endTime === group[0].endTime);
-                if (allSameTime) {
-                  // Group into a single block
-                  blocks.push({
-                    _group: true,
-                    tasks: group,
-                    startTime: group[0].startTime,
-                    endTime: group[0].endTime,
-                    taskType: group[0].taskType,
-                    dayIdx, // Use visible day index
-                    _originalIdx: group[0]._originalIdx,
-                  });
-                } else {
-                  group.forEach(t => blocks.push(t));
-                }
-              }
-            });
-            // Sort blocks by duration (longest first, so shortest is rendered last/on top)
-            blocks.sort((a, b) => {
-              const aDur = (() => {
-                if (a._group) {
-                  // Use the shortest duration in the group
-                  return Math.min(...a.tasks.map(t => {
-                    const [sh, sm] = t.startTime.split(':').map(Number);
-                    const [eh, em] = t.endTime.split(':').map(Number);
-                    return (eh * 60 + em) - (sh * 60 + sm);
-                  }));
-                } else {
-                  const [sh, sm] = a.startTime.split(':').map(Number);
-                  const [eh, em] = a.endTime.split(':').map(Number);
-                  return (eh * 60 + em) - (sh * 60 + sm);
-                }
-              })();
-              const bDur = (() => {
-                if (b._group) {
-                  return Math.min(...b.tasks.map(t => {
-                    const [sh, sm] = t.startTime.split(':').map(Number);
-                    const [eh, em] = t.endTime.split(':').map(Number);
-                    return (eh * 60 + em) - (sh * 60 + sm);
-                  }));
-                } else {
-                  const [sh, sm] = b.startTime.split(':').map(Number);
-                  const [eh, em] = b.endTime.split(':').map(Number);
-                  return (eh * 60 + em) - (sh * 60 + sm);
-                }
-              })();
-              // Longest first
-              return bDur - aDur;
-            });
+            const blocks = groupWeekDayBlocks(dayTasks, dayIdx);
             // Side-by-side lanes for concurrent overlaps + edge padding
             const lanedBlocks = assignOverlapLanes(blocks);
             // Render blocks
@@ -2658,19 +2522,11 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
               const rawHeight = Math.max(endY - startY, 10);
               const blockHeight = Math.max(rawHeight - BLOCK_V_GAP, SHORT_BLOCK.weekMinHeight);
               const isShort = blockHeight < SHORT_BLOCK.weekInlineBelow;
-              // Calculate left and width
-              const grid = document.querySelector('.calendar-grid');
-              let colLeft = TIME_COL_WIDTH;
-              let colWidth = 0;
-              if (grid) {
-                const gridRect = grid.getBoundingClientRect();
-                const timeColumnWidth = TIME_COL_WIDTH;
-                colWidth = (gridRect.width - timeColumnWidth) / (colEnd - colStart);
-                colLeft = timeColumnWidth + (colIdx) * colWidth;
-              } else {
-                colLeft = 80 + colIdx * 160;
-                colWidth = 160;
-              }
+              // Calculate left and width from the grid measurement taken once above
+              const colWidth = measuredColWidth;
+              const colLeft = measuredGrid
+                ? TIME_COL_WIDTH + (colIdx) * colWidth
+                : 80 + colIdx * 160;
               const { left, width } = getLanedBlockBounds(
                 colLeft,
                 colWidth,
@@ -2704,7 +2560,6 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
               }
               
 
-              const isCurrent = isBlockCurrent(block);
               const taskStatus = block._group ? block.tasks[0].status : block.status;
               const statusClass = taskStatus === 'completed' ? 'completed' : taskStatus === 'incompleted' ? 'incompleted' : '';
               
@@ -3810,7 +3665,7 @@ function CalendarGrid({ onAdd, tasks = [], visibleCols: _visibleCols, onDelete, 
   );
 }
 
-function CurrentTimeIndicator({ getCurrentTimePosition, rowHeight, todayColIndex, colStart, colEnd, visibleCols, days, timeColWidth = 80 }) {
+function CurrentTimeIndicator({ getCurrentTimePosition, todayColIndex, colStart, colEnd, visibleCols, timeColWidth = 80 }) {
   const [pos, setPos] = useState(getCurrentTimePosition());
   const [left, setLeft] = useState(80); // default time column width
   const [colWidth, setColWidth] = useState(0);

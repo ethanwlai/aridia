@@ -21,11 +21,9 @@ import { useAuth } from './context/AuthContext';
 import { sortEventsByDeadline, sortTasks } from './utils/taskSorter';
 import { isItemScheduled, isSameDate, sameCalendarItemId, startOfDay } from './utils/calendarItems';
 import {
+  clearConflictChoice,
   clearLocalTasks,
-  clearPendingAuth,
-  deleteCloudItem,
   fetchCloudItems,
-  insertCloudItem,
   isUuid,
   loadSavedLocalTasks,
   newItemId,
@@ -33,10 +31,21 @@ import {
   rememberConflictChoice,
   replaceCloudWithLocal,
   saveLocalTasks,
-  updateCloudItem,
   uploadLocalItems,
 } from './lib/items';
+import { applyQueue, enqueue, flushQueue, pendingCount, readCache, readQueue, syncCalendar, writeCache } from './lib/sync';
+import { isOffline, isTransientError, onReconnect } from './lib/network';
+import { storage } from './lib/storage';
+import { showAlert, showConfirm } from './lib/dialog';
+import { haptic } from './lib/haptics';
+import { useSettings } from './lib/settings';
+import { syncReminders } from './lib/reminders';
+import { reportError } from './lib/crashReporting';
+import { SCREENSHOT_MODE } from './lib/platform';
+import { screenshotScene } from './lib/screenshotMode';
 import './index.css';
+
+const OFFLINE_LOAD_MESSAGE = "You're offline. Connect to the internet to load your calendar.";
 
 const formatTime = (totalMinutes) => {
   const h = Math.floor(totalMinutes / 60);
@@ -164,7 +173,7 @@ function matchesDashboardFilter(item, filter) {
 }
 
 const App = () => {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, signOut } = useAuth();
   const userId = user?.id ?? null;
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
@@ -180,10 +189,23 @@ const App = () => {
   const [syncError, setSyncError] = useState('');
   const [conflict, setConflict] = useState(null);
   const [conflictBusy, setConflictBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [loadOffline, setLoadOffline] = useState(false);
+  const hydratedRef = useRef(undefined);
+  const editSeqRef = useRef(0);
+  const resyncingRef = useRef(false);
+  const { reminders: remindersOn } = useSettings();
   const tasksReady = !authLoading && hydratedUserId === userId;
   const { isCompact, isDrawerChrome, isCoarse } = useLayoutMode();
   const [motivation, setMotivation] = useState(3);
-  const [viewMode, setViewMode] = useState(() => (getLayoutMode() === 'compact' ? 'day' : 'week'));
+  const [viewMode, setViewMode] = useState(() => {
+    const scene = SCREENSHOT_MODE ? screenshotScene() : '';
+    if (scene === 'week' || scene === 'month' || scene === 'day') return scene;
+    if (scene === 'create') return 'day';
+    if (scene === 'calendar' && getLayoutMode() !== 'compact') return 'day';
+    return getLayoutMode() === 'compact' ? 'day' : 'week';
+  });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerPresent, setDrawerPresent] = useState(false);
   const [drawerShown, setDrawerShown] = useState(false);
@@ -229,65 +251,152 @@ const App = () => {
   const closeEditDatePickerRef = useRef(null);
   const closeEditTimePickerRef = useRef(null);
 
-  const reportSyncError = useCallback((err) => {
+  const reportSyncError = useCallback((err, message = 'Could not save to your account.') => {
     console.error(err);
-    setSyncError(err?.message || 'Could not save to your account.');
+    if (isTransientError(err)) {
+      setSyncError("You're offline. Check your connection and try again.");
+      return;
+    }
+    reportError(err instanceof Error ? err : new Error(err?.message || message));
+    setSyncError(message);
   }, []);
+
+  const replaceTasks = useCallback((next) => {
+    tasksRef.current = next;
+    setTasks(next);
+  }, []);
+
+  const markHydrated = useCallback((id) => {
+    hydratedRef.current = id;
+    setHydratedUserId(id);
+  }, []);
+
+  const resync = useCallback(async () => {
+    const id = userIdRef.current;
+    if (!id || resyncingRef.current) return;
+    if (hydratedRef.current !== id) {
+      if (loadFailedRef.current) setHydrateAttempt((n) => n + 1);
+      return;
+    }
+    resyncingRef.current = true;
+    const seq = editSeqRef.current;
+    try {
+      const result = await syncCalendar(id);
+      if (userIdRef.current !== id) return;
+      setOffline(result.offline);
+      setPending(pendingCount(id));
+      if (result.rejected.length) reportSyncError(result.rejected[0].error, "Some changes couldn't be saved.");
+      // An edit made during the pull is newer than what came back.
+      if (!result.offline && seq === editSeqRef.current) replaceTasks(result.items);
+      else if (seq !== editSeqRef.current) writeCache(id, tasksRef.current);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      resyncingRef.current = false;
+    }
+  }, [replaceTasks, reportSyncError]);
 
   useEffect(() => {
     if (authLoading) return undefined;
 
     let cancelled = false;
+    const show = (items) => {
+      replaceTasks(items);
+      markHydrated(userId);
+    };
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
       setSyncError('');
       setLoadFailed(false);
+      setLoadOffline(false);
+      setOffline(false);
+      setPending(pendingCount(userId));
       try {
         if (!userId) {
           setConflict(null);
-          setTasks(loadSavedLocalTasks());
-          setHydratedUserId(null);
+          show(loadSavedLocalTasks());
           return;
         }
 
-        const cloud = await fetchCloudItems(userId);
-        if (cancelled) return;
+        // Show the saved copy right away when no migration decision is pending.
+        const cached = readCache(userId);
         const local = loadSavedLocalTasks();
+        const canShowEarly = Boolean(cached) && (local.length === 0 || readConflictChoice(userId) === 'cloud');
+        const seq = editSeqRef.current;
+        if (canShowEarly) show(applyQueue(cached, readQueue(userId)));
+
+        const result = await syncCalendar(userId);
+        if (cancelled) return;
+        const cloud = result.items;
+        setPending(pendingCount(userId));
+        setOffline(result.offline);
+        if (result.rejected.length) reportSyncError(result.rejected[0].error, "Some changes couldn't be saved.");
+        if (canShowEarly && (result.offline || seq !== editSeqRef.current)) {
+          writeCache(userId, tasksRef.current);
+          return;
+        }
+        if (result.offline) {
+          show(cloud);
+          return;
+        }
 
         if (cloud.length === 0 && local.length > 0) {
+          const lockKey = `aridia-empty-upload:${userId}`;
+          const now = Date.now();
+          let ownsLock = true;
+          try {
+            const raw = storage.getItem(lockKey);
+            const held = raw ? JSON.parse(raw) : null;
+            if (held?.at && now - held.at < 20000) ownsLock = false;
+            else storage.setItem(lockKey, JSON.stringify({ at: now }));
+          } catch {
+            ownsLock = true;
+          }
+          if (!ownsLock) {
+            await new Promise((resolve) => window.setTimeout(resolve, 800));
+            const latest = await fetchCloudItems(userId);
+            if (latest.length) {
+              clearLocalTasks();
+              if (cancelled) return;
+              show(latest);
+              return;
+            }
+          }
           const uploaded = await uploadLocalItems(local, userId);
-          if (cancelled) return;
+          // The insert already happened. Clear the device copy even if this
+          // load was cancelled, or the next load can upload the same items again.
           clearLocalTasks();
-          clearPendingAuth();
-          setTasks(uploaded);
-          setHydratedUserId(userId);
+          try { storage.removeItem(lockKey); } catch { /* ignore */ }
+          if (cancelled) return;
+          show(uploaded);
           return;
         }
 
         if (local.length > 0 && cloud.length > 0 && readConflictChoice(userId) !== 'cloud') {
-          setTasks(cloud);
           setConflict({ localItems: local, cloudItems: cloud });
-          clearPendingAuth();
-          setHydratedUserId(userId);
+          show(cloud);
           return;
         }
 
         if (local.length > 0 && readConflictChoice(userId) === 'cloud') {
           clearLocalTasks();
         }
-        setTasks(cloud);
-        clearPendingAuth();
-        setHydratedUserId(userId);
+        show(cloud);
       } catch (err) {
         if (cancelled) return;
-        reportSyncError(err);
         if (userId) {
-          setTasks([]);
+          if (hydratedRef.current === userId) {
+            reportSyncError(err, "Couldn't refresh your calendar.");
+            return;
+          }
+          console.error(err);
+          replaceTasks([]);
+          setLoadOffline(isTransientError(err));
           setLoadFailed(true);
-          setHydratedUserId(undefined);
+          markHydrated(undefined);
         } else {
-          setTasks(loadSavedLocalTasks());
-          setHydratedUserId(null);
+          reportSyncError(err);
+          show(loadSavedLocalTasks());
         }
       }
     }, 0);
@@ -296,20 +405,76 @@ const App = () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [userId, authLoading, reportSyncError, hydrateAttempt]);
+  }, [userId, authLoading, reportSyncError, hydrateAttempt, replaceTasks, markHydrated]);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    const stop = onReconnect(() => resync());
+    const wentOffline = () => setOffline(true);
+    window.addEventListener('offline', wentOffline);
+    return () => {
+      stop();
+      window.removeEventListener('offline', wentOffline);
+    };
+  }, [userId, resync]);
+
+  // The browser can report "online" while the server is unreachable.
+  useEffect(() => {
+    if (!userId || !(offline || loadFailed)) return undefined;
+    const timer = window.setInterval(() => {
+      if (!isOffline()) resync();
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [userId, offline, loadFailed, resync]);
+
+  useEffect(() => {
+    if (tasksReady && userId) writeCache(userId, tasks);
+  }, [tasks, tasksReady, userId]);
+
+  useEffect(() => {
+    if (!tasksReady) return undefined;
+    const timer = window.setTimeout(() => syncReminders(tasks, remindersOn), 500);
+    return () => window.clearTimeout(timer);
+  }, [tasks, tasksReady, remindersOn]);
 
   useEffect(() => {
     if (!tasksReady || userId) return;
-    saveLocalTasks(tasks);
+    if (!saveLocalTasks(tasks)) {
+      setSyncError('Could not save your calendar on this device.');
+      return;
+    }
+    if (tasks.length > 0) clearConflictChoice();
   }, [tasks, tasksReady, userId]);
 
-  const writesBlocked = () => {
-    if (!userIdRef.current || !loadFailedRef.current) return false;
-    reportSyncError(new Error('Calendar is not loaded yet.'));
+  const writesBlocked = useCallback(() => {
+    if (!userIdRef.current) return false;
+    if (!loadFailedRef.current && hydratedRef.current === userIdRef.current) return false;
+    setSyncError('Your calendar is still loading.');
     return true;
-  };
+  }, []);
 
-  const addTask = (task) => {
+  const commit = useCallback((type, item, next) => {
+    replaceTasks(next);
+    const id = userIdRef.current;
+    if (!id) return;
+    editSeqRef.current += 1;
+    enqueue(id, type, item);
+    writeCache(id, next);
+    setPending(pendingCount(id));
+    flushQueue(id).then((result) => {
+      if (userIdRef.current !== id) return;
+      setPending(pendingCount(id));
+      setOffline(result.offline);
+      if (result.rejected.length) {
+        reportSyncError(result.rejected[0].error, "That change couldn't be saved.");
+        resync();
+      } else if (!result.offline) {
+        setSyncError('');
+      }
+    });
+  }, [replaceTasks, reportSyncError, resync]);
+
+  const addTask = useCallback((task) => {
     if (writesBlocked()) return;
     const safeTask = {
       ...task,
@@ -322,63 +487,31 @@ const App = () => {
       type: task.type || 'task',
       status: 'active',
     };
-    setTasks((prev) => [...prev, safeTask]);
-    if (userIdRef.current) {
-      insertCloudItem(safeTask, userIdRef.current).catch((err) => {
-        reportSyncError(err);
-        setTasks((prev) => prev.filter((item) => item.id !== safeTask.id));
-      });
-    }
-  };
+    haptic.success();
+    commit('insert', safeTask, [...tasksRef.current, safeTask]);
+  }, [commit, writesBlocked]);
 
-  const deleteTask = (taskId) => {
+  const deleteTask = useCallback((taskId) => {
     if (writesBlocked()) return;
-    let removed = null;
-    setTasks((prev) => {
-      removed = prev.find((task) => task.id === taskId) || null;
-      return prev.filter((task) => task.id !== taskId);
-    });
-    if (userIdRef.current) {
-      deleteCloudItem(taskId, userIdRef.current).catch((err) => {
-        reportSyncError(err);
-        if (removed) {
-          setTasks((prev) => (prev.some((task) => task.id === taskId) ? prev : [...prev, removed]));
-        }
-      });
-    }
-  };
-
-  const updateTaskStatus = (taskId, status) => {
-    updateTask(taskId, { status });
-  };
+    haptic.warning();
+    commit('delete', { id: taskId }, tasksRef.current.filter((task) => task.id !== taskId));
+  }, [commit, writesBlocked]);
 
   const updateTask = useCallback((taskId, updates) => {
-    if (userIdRef.current && loadFailedRef.current) {
-      reportSyncError(new Error('Calendar is not loaded yet.'));
-      return;
-    }
-    let previous = null;
-    let merged = null;
-    setTasks((prev) => {
-      const current = prev.find((task) => task.id === taskId);
-      if (!current) return prev;
-      previous = current;
-      merged = updates.startTime && updates.endTime
-        ? { ...current, ...updates, time: `${updates.startTime} – ${updates.endTime}` }
-        : { ...current, ...updates };
-      return prev.map((task) => (task.id === taskId ? merged : task));
-    });
-    if (userIdRef.current && merged) {
-      const snapshot = merged;
-      const prior = previous;
-      updateCloudItem(snapshot, userIdRef.current).catch((err) => {
-        reportSyncError(err);
-        setTasks((prev) => prev.map((task) => (
-          task.id === taskId && task === snapshot ? prior : task
-        )));
-      });
-    }
-  }, [reportSyncError]);
+    if (writesBlocked()) return;
+    const current = tasksRef.current.find((task) => task.id === taskId);
+    if (!current) return;
+    const merged = updates.startTime && updates.endTime
+      ? { ...current, ...updates, time: `${updates.startTime} – ${updates.endTime}` }
+      : { ...current, ...updates };
+    commit('update', merged, tasksRef.current.map((task) => (task.id === taskId ? merged : task)));
+  }, [commit, writesBlocked]);
+
+  const updateTaskStatus = useCallback((taskId, status) => {
+    if (status === 'completed') haptic.success();
+    else haptic.tap();
+    updateTask(taskId, { status });
+  }, [updateTask]);
 
   const handleKeepCloud = () => {
     clearLocalTasks();
@@ -392,7 +525,7 @@ const App = () => {
     try {
       const uploaded = await replaceCloudWithLocal(conflict.localItems, userId);
       clearLocalTasks();
-      setTasks(uploaded);
+      replaceTasks(uploaded);
       setConflict(null);
     } catch (err) {
       reportSyncError(err);
@@ -420,7 +553,7 @@ const App = () => {
     editCardKeyRef.current += 1;
   }, []);
 
-  const handleAutoSchedule = useCallback((incoming) => {
+  const handleAutoSchedule = useCallback(async (incoming) => {
     const task = tasksRef.current.find((item) => item.id === incoming?.id) || incoming;
     if (!task || task.type !== 'task') return;
 
@@ -514,7 +647,7 @@ const App = () => {
     }
 
     if (!nearestSlotAfterDeadline) {
-      window.alert(`No open time in the ${AUTO_SCHEDULE_EXTRA_DAYS} days after the deadline.`);
+      showAlert(`No open time in the ${AUTO_SCHEDULE_EXTRA_DAYS} days after the deadline.`, { title: 'No time available' });
       return;
     }
 
@@ -524,7 +657,7 @@ const App = () => {
     const startHour12 = startHour === 0 ? 12 : startHour > 12 ? startHour - 12 : startHour;
     const ampm = startHour >= 12 ? 'PM' : 'AM';
     const formattedTime = `${startHour12}:${String(startMinute).padStart(2, '0')} ${ampm}`;
-    const shouldReschedule = window.confirm(`Task cannot be scheduled by deadline. Nearest available time is ${formattedDate} at ${formattedTime}. Reschedule?`);
+    const shouldReschedule = await showConfirm(`Task cannot be scheduled by deadline. Nearest available time is ${formattedDate} at ${formattedTime}. Reschedule?`, { title: 'Schedule later?', confirmLabel: 'Reschedule' });
     if (shouldReschedule) applySlot(nearestSlotAfterDeadline);
   }, [updateTask]);
 
@@ -618,6 +751,22 @@ const App = () => {
     if (drawerOpen && drawerSection === 'tasks') closeDrawer();
     else openDrawer('tasks');
   }, [drawerOpen, drawerSection, closeDrawer, openDrawer]);
+
+  useEffect(() => {
+    if (!SCREENSHOT_MODE || !tasksReady) return undefined;
+    const scene = screenshotScene();
+    const timer = window.setTimeout(() => {
+      if (scene === 'tasks') {
+        if (isDrawerChrome) openDrawer('tasks');
+        else setDragProgress(0.55);
+      } else if (scene === 'agenda' && isDrawerChrome) {
+        openDrawer('agenda');
+      } else if (scene === 'create' && !isCompact) {
+        handleEditTask(tasksRef.current[2]);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [tasksReady, isDrawerChrome, isCompact, openDrawer, handleEditTask]);
 
   const suppressDrawerClickRef = useDrawerEdgeSwipe({
     enabled: isDrawerChrome,
@@ -1074,8 +1223,14 @@ const App = () => {
     dragHandleRef.current?.closest('.sidebar-shell')?.classList.add('is-dragging');
     setIsDraggingDashboard(true);
     document.body.style.userSelect = 'none';
-    window.addEventListener('mousemove', handleDrag);
-    window.addEventListener('mouseup', handleDragEnd, { once: true });
+    window.addEventListener('pointermove', handleDrag);
+    const end = () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      handleDragEnd();
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
     dragHandleRef.current._startX = e.clientX;
     dragHandleRef.current._startProgress = dragProgress;
   }
@@ -1091,7 +1246,7 @@ const App = () => {
   }
   function handleDragEnd() {
     document.body.style.userSelect = '';
-    window.removeEventListener('mousemove', handleDrag);
+    window.removeEventListener('pointermove', handleDrag);
     dragHandleRef.current?.closest('.sidebar-shell')?.classList.remove('is-dragging');
     setIsDraggingDashboard(false);
     // Snap dragProgress to 0 or 1 if close to ends
@@ -1105,18 +1260,30 @@ const App = () => {
   return (
     <>
       <div className="frame-box">
-        {syncError && (
-          <div className="sync-banner" role="status">
-            {syncError}
-            {loadFailed && (
-              <button type="button" className="sync-banner-retry" onClick={() => setHydrateAttempt((n) => n + 1)}>
-                Retry
-              </button>
+        {(syncError || (offline && tasksReady && userId)) && !loadFailed && (
+          <div className={`sync-banner${syncError ? '' : ' is-offline'}`} role="status">
+            <span>
+              {syncError || (pending > 0
+                ? `You're offline. ${pending} ${pending === 1 ? 'change' : 'changes'} will sync when you reconnect.`
+                : "You're offline. Changes will sync when you reconnect.")}
+            </span>
+            {syncError ? (
+              <button type="button" className="sync-banner-retry" onClick={() => setSyncError('')}>Dismiss</button>
+            ) : (
+              <button type="button" className="sync-banner-retry" onClick={resync}>Retry</button>
             )}
           </div>
         )}
         {!tasksReady && (
-          <div className="app-loading-mask">{loadFailed ? 'Could not load your calendar.' : 'Loading calendar…'}</div>
+          <div className="app-loading-mask" role="status">
+            {loadFailed ? (
+              <div className="app-load-failed">
+                <p>{loadOffline ? OFFLINE_LOAD_MESSAGE : 'Could not load your calendar.'}</p>
+                <button type="button" className="auth-primary" onClick={() => setHydrateAttempt((n) => n + 1)}>Retry</button>
+                <button type="button" className="auth-secondary" onClick={() => signOut()}>Log out</button>
+              </div>
+            ) : 'Loading calendar…'}
+          </div>
         )}
         <div className="app-wrapper">
           <div
@@ -1206,7 +1373,7 @@ const App = () => {
           onHighlightItem={handleHighlightItem}
           onEdit={handleEditTask}
           searchResults={searchResults}
-          allowCalendarDrag={!isDrawerChrome}
+          allowCalendarDrag={!isDrawerChrome && !isCoarse}
           pinTodayToken={pinTodayToken}
           freezeAgendaToken={freezeAgendaToken}
           viewMode={viewMode}
@@ -1509,7 +1676,7 @@ const App = () => {
               <div
                 ref={dragHandleRef}
                 className="dashboard-resize-handle"
-                onMouseDown={handleDragStart}
+                onPointerDown={handleDragStart}
                 onDoubleClick={() => {
                   setDragProgress(prev => (prev < 1 ? 1 : 0));
                 }}

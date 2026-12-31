@@ -26,6 +26,7 @@ import {
   toggleCalendarHighlight,
 } from '../utils/calendarItems';
 import { useCalendarPinchZoom } from '../hooks/useCalendarPinchZoom';
+import { haptic } from '../lib/haptics';
 
 const TIME_COL_WIDTH = 72;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -38,6 +39,11 @@ const CREATE_HOLD_CANCEL_PX = 10;
 const BLOCK_DRAG_THRESHOLD = 6;
 const CREATE_START_SNAP_MINUTES = 15;
 const CREATE_SNAP_MINUTES = 5;
+
+// A sideways move is a day swipe, so it abandons taps and holds too.
+function isHorizontalSwipeMove(dx, dy) {
+  return Math.abs(dx) >= 16 && Math.abs(dx) > Math.abs(dy);
+}
 
 function isVerticalScrollMove(dx, dy) {
   return Math.abs(dy) >= CREATE_HOLD_CANCEL_PX && Math.abs(dy) >= Math.abs(dx);
@@ -349,7 +355,7 @@ export default function DayTimeline({
         const onMove = (moveEvent) => {
           const dx = moveEvent.clientX - startX;
           const dy = moveEvent.clientY - startY;
-          if (!isVerticalScrollMove(dx, dy)) return;
+          if (!isVerticalScrollMove(dx, dy) && !isHorizontalSwipeMove(dx, dy)) return;
           abandoned = true;
           stop();
         };
@@ -380,6 +386,7 @@ export default function DayTimeline({
       const startY = e.clientY;
       const target = e.currentTarget;
       const timer = window.setTimeout(() => {
+        haptic.tap();
         handleBlockMouseDown({
           ...e,
           pointerType: 'mouse',
@@ -460,7 +467,10 @@ export default function DayTimeline({
       if (!current.moved && Math.hypot(clientX - originX, clientY - originY) < BLOCK_DRAG_THRESHOLD) {
         return;
       }
-      if (!current.moved) keepHighlightForDrag();
+      if (!current.moved) {
+        keepHighlightForDrag();
+        if (smoothTouch) haptic.tap();
+      }
       autoScrollAt(clientY);
       let previewTop;
       let previewStart;
@@ -583,7 +593,7 @@ export default function DayTimeline({
         if (!current || current.abandoned || current.armed) return;
         const dx = (current.lastX ?? current.originX) - current.originX;
         const dy = (current.lastY ?? current.originY) - current.originY;
-        if (isVerticalScrollMove(dx, dy)) {
+        if (isVerticalScrollMove(dx, dy) || isHorizontalSwipeMove(dx, dy)) {
           createDragRef.current = null;
           swallowFollowingClick();
           stop();
@@ -591,6 +601,7 @@ export default function DayTimeline({
         }
         const armed = { ...current, armed: true, active: false };
         createDragRef.current = armed;
+        haptic.tap();
         setCreateDrag(armed);
       }, CREATE_HOLD_MS);
     }
@@ -630,7 +641,7 @@ export default function DayTimeline({
           lastX: moveEvent.clientX,
           lastY: moveEvent.clientY,
         };
-        if (isVerticalScrollMove(dx, dy)) {
+        if (isVerticalScrollMove(dx, dy) || isHorizontalSwipeMove(dx, dy)) {
           swallowFollowingClick();
           stop();
           createDragRef.current = null;
@@ -851,6 +862,11 @@ export default function DayTimeline({
                 item._laneCount || 1
               );
 
+              const touchActions = selectThenDrag || longPressMove;
+              // Narrow overlapping blocks rely on the agenda's actions on touch.
+              const hideActions = touchActions && width < 230;
+              const gutter = hideActions ? 0 : touchActions ? 152 : SHORT_BLOCK.dayActionGutter;
+
               return (
                 <div
                   key={item.id}
@@ -884,7 +900,7 @@ export default function DayTimeline({
                       timeClassName="day-time-block-time-inline"
                       title={getItemTitle(item)}
                       timeText={formatShortTimeRange(item.startTime, item.endTime)}
-                      actionGutter={SHORT_BLOCK.dayActionGutter}
+                      actionGutter={gutter}
                     />
                   ) : (
                     <StackedBlockLabel
@@ -898,7 +914,7 @@ export default function DayTimeline({
                       }
                       titleStyle={{
                         fontSize: '0.85rem',
-                        paddingRight: 72,
+                        paddingRight: gutter,
                       }}
                       timeStyle={{
                         fontSize: '0.75rem',
@@ -908,6 +924,7 @@ export default function DayTimeline({
                     />
                   )}
 
+                  {!hideActions && (
                   <div className="day-block-actions">
                     {onEdit && (
                       <button
@@ -970,6 +987,7 @@ export default function DayTimeline({
                       />
                     </div>
                   </div>
+                  )}
                 </div>
               );
             })}
