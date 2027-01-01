@@ -37,6 +37,11 @@ jobs:
         run: npm test
 
       - name: Build
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: ci-anon-key
+          VITE_SUPPORT_EMAIL: ci@example.com
+          VITE_DEVELOPER_NAME: CI
         run: npm run build
 
   release:

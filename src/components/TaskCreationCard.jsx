@@ -1,3 +1,4 @@
+import { showAlert } from '../lib/dialog';
 import React, { useState, useRef, forwardRef, useEffect, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import DatePicker from 'react-datepicker';
@@ -48,8 +49,8 @@ const DatePillsInput = forwardRef(({ value, onClick, isDatePickerOpen }, ref) =>
         onClick={handleClick}
         tabIndex={0}
         role="button"
-        aria-label="Pick a date"
-        title="Pick a date"
+        aria-label="Pick month"
+        title="Pick month"
         onKeyDown={(e) => {
           if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
@@ -61,8 +62,8 @@ const DatePillsInput = forwardRef(({ value, onClick, isDatePickerOpen }, ref) =>
         onClick={handleClick}
         tabIndex={0}
         role="button"
-        aria-label="Pick a date"
-        title="Pick a date"
+        aria-label="Pick day"
+        title="Pick day"
         onKeyDown={(e) => {
           if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
@@ -74,8 +75,8 @@ const DatePillsInput = forwardRef(({ value, onClick, isDatePickerOpen }, ref) =>
         onClick={handleClick}
         tabIndex={0}
         role="button"
-        aria-label="Pick a date"
-        title="Pick a date"
+        aria-label="Pick year"
+        title="Pick year"
         onKeyDown={(e) => {
           if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
@@ -1793,6 +1794,27 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
     return `${hours}h ${minutes}m`;
   };
 
+  const dateKeyFromDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+  const spanFromDuration = (deadlineDate, start, durationMinutes) => {
+    const startMinutes = start.getHours() * 60 + start.getMinutes();
+    const endTotal = startMinutes + Math.max(1, Number(durationMinutes) || 30);
+    const extraDays = Math.floor(endTotal / (24 * 60));
+    const endClock = endTotal % (24 * 60);
+    const endDateObj = new Date(deadlineDate.getFullYear(), deadlineDate.getMonth(), deadlineDate.getDate() + extraDays);
+    return {
+      startTime: formatTime(start, '24'),
+      endTime: `${String(Math.floor(endClock / 60)).padStart(2, '0')}:${String(endClock % 60).padStart(2, '0')}`,
+      endDeadline: extraDays > 0 ? dateKeyFromDate(endDateObj) : null,
+    };
+  };
+
+  const eventTimesMatch = (start, end) => (
+    isValidDate(start) && isValidDate(end)
+    && start.getHours() === end.getHours()
+    && start.getMinutes() === end.getMinutes()
+  );
+
   const handleAdd = () => {
     if (!name.trim() || !deadline) return;
     
@@ -1800,6 +1822,10 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
     if (editingTask && onUpdate) {
       if (creationType === 'event') {
         if (!isValidDate(startTime) || !isValidDate(endTime)) return;
+        if (eventTimesMatch(startTime, endTime)) {
+          showAlert('Start and end time need to be different.');
+          return;
+        }
         // Compute endDeadline if endTime is less than startTime (cross-day)
         let endDeadline = null;
         const startHour = startTime.getHours();
@@ -1828,7 +1854,9 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
         };
         onUpdate(taskData);
       } else {
-        // Task update
+        // Task update. A scheduled task keeps a real end time and end date
+        // derived from its start and duration, including spans past midnight.
+        const scheduled = isValidDate(startTime) ? spanFromDuration(deadline, startTime, taskDuration) : null;
         const taskData = {
           name,
           description,
@@ -1841,6 +1869,9 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
           duration: taskDuration,
           taskType,
           type: creationType,
+          startTime: scheduled ? scheduled.startTime : (editingTask.startTime || null),
+          endTime: scheduled ? scheduled.endTime : (editingTask.endTime || null),
+          endDeadline: scheduled ? scheduled.endDeadline : (editingTask.endDeadline ?? null),
         };
         onUpdate(taskData);
       }
@@ -1849,6 +1880,10 @@ const TaskCreationCard = ({ onAdd, onCancel, flippedX, flippedY, onDatePickerClo
     
     if (creationType === 'event') {
       if (!isValidDate(startTime) || !isValidDate(endTime)) return;
+      if (eventTimesMatch(startTime, endTime)) {
+        showAlert('Start and end time need to be different.');
+        return;
+      }
       // Compute endDeadline if endTime is less than startTime (cross-day)
       let endDeadline = null;
       const startHour = startTime.getHours();

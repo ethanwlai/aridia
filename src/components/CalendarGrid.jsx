@@ -212,8 +212,6 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
   const [visibleCols, setVisibleCols] = useState(7);
   const gridRef = useRef();
 
-  // Minimum column width (matches .calendar-cell min-width or actual width)
-  const MIN_COL_WIDTH = 120; // px, adjust as needed for your design
   const TIME_COL_WIDTH = condensedWeek ? 58 : 80;
 
   // Responsive logic: update visibleCols on grid resize
@@ -221,14 +219,7 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
     if (!gridRef.current) return;
     function updateVisibleCols() {
       if (!gridRef.current) return;
-      if (condensedWeek) {
-        setVisibleCols(7);
-        return;
-      }
-      const gridWidth = gridRef.current.offsetWidth;
-      const availableWidth = gridWidth - TIME_COL_WIDTH;
-      const cols = Math.max(1, Math.floor(availableWidth / MIN_COL_WIDTH));
-      setVisibleCols(cols);
+      setVisibleCols(7);
     }
     updateVisibleCols();
     const observer = new window.ResizeObserver(updateVisibleCols);
@@ -1554,8 +1545,9 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
     }
     
     const scrollRect = scrollWrapperRef.current.getBoundingClientRect();
+    const weekGrid = scrollWrapperRef.current.querySelector('.calendar-week-grid');
     const timeColumnWidth = TIME_COL_WIDTH;
-    const availableWidth = scrollRect.width - timeColumnWidth;
+    const availableWidth = (weekGrid?.getBoundingClientRect().width || scrollRect.width) - timeColumnWidth;
     const dayColumnWidth = availableWidth / (colEnd - colStart);
     
     // Calculate position - match the exact calculation used for real blocks
@@ -1983,7 +1975,7 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointercancel', onCancel);
       if (stopWeekGestureRef.current === cleanup) stopWeekGestureRef.current = null;
     };
 
@@ -2018,9 +2010,17 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
     };
 
     stopWeekGestureRef.current = cleanup;
+    const onCancel = () => {
+      cleanup();
+      customDragRef.current = INACTIVE_CUSTOM_DRAG;
+      dragPreviewRef.current = null;
+      setCustomDragState(INACTIVE_CUSTOM_DRAG);
+      setDragPreviewSynced(null);
+    };
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointercancel', onCancel);
   }, [startCustomDrag, handleCustomDragMove, handleCustomDragEnd]);
 
   const armCompactWeekBlock = useCallback((e, block, blockKey, dayIdx) => {
@@ -2342,7 +2342,7 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
           const isToday = realIdx === todayColIndex;
           return (
             <div key={realIdx} className={isToday ? "day-header current-day-header" : "day-header"}>
-              <div className={isToday ? "weekday-label" : "weekday-label"}>{format(date, condensedWeek ? 'EEEEE' : 'EEE')}</div>
+              <div className={isToday ? "weekday-label" : "weekday-label"}>{format(date, condensedWeek ? 'EEEEEE' : 'EEE')}</div>
               <div className={isToday ? "day-number" : "day-number"}>{format(date, 'd')}</div>
             </div>
           );
@@ -2458,7 +2458,7 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
           if (!range) return null;
           const visibleIdx = range.colIdx - colStart;
           if (visibleIdx < 0 || visibleIdx >= numDayCols) return null;
-          const grid = gridRef.current;
+          const grid = document.querySelector('.calendar-week-grid') || gridRef.current;
           const colWidth = grid
             ? (grid.getBoundingClientRect().width - TIME_COL_WIDTH) / numDayCols
             : 40;
@@ -2489,7 +2489,7 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
         {/* Render time blocks for each task (absolutely positioned) */}
         {(() => {
           const tasksByDay = weekTasksByDay;
-          const grid = document.querySelector('.calendar-grid');
+          const grid = document.querySelector('.calendar-week-grid') || document.querySelector('.calendar-grid');
           let measuredColWidth = 160;
           let measuredGrid = false;
           if (grid) {
@@ -3661,6 +3661,9 @@ function CalendarGrid({ onAdd, tasks = [], onDelete, onUpdateStatus, onUpdateTas
         />
       </div>
       )}
+      <p className="calendar-week-hint">
+        Click or drag an empty slot to create an event. Tasks are added from the dashboard.
+      </p>
     </div>
   );
 }
@@ -3688,7 +3691,7 @@ function CurrentTimeIndicator({ getCurrentTimePosition, todayColIndex, colStart,
     if (!isTodayVisible) return;
     
     const updatePosition = () => {
-      const grid = document.querySelector('.calendar-grid');
+      const grid = document.querySelector('.calendar-week-grid') || document.querySelector('.calendar-grid');
       let newLeft = timeColWidth;
       let newColWidth = 0;
       if (grid) {

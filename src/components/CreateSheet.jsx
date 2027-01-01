@@ -154,7 +154,7 @@ export default function CreateSheet({ open, onClose, children, peek = false, cen
       const compact = document.documentElement.classList.contains('layout-compact');
       const scaleCap = compact ? CENTER_SCALE_CAP : 1;
       const layoutWidth = compact ? COMPACT_CARD_LAYOUT_WIDTH : CARD_LAYOUT_WIDTH;
-      const scale = Math.min(scaleCap, availableWidth / CARD_LAYOUT_WIDTH);
+      const scale = Math.min(scaleCap, availableWidth / layoutWidth);
 
       scaleEl.style.width = `${layoutWidth}px`;
       scaleEl.style.transform = `scale(${scale})`;

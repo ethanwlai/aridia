@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -12,10 +12,13 @@ import AccountPage from './pages/AccountPage.jsx';
 import RootPage from './pages/RootPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import PrivacyPage from './pages/PrivacyPage.jsx';
+import TermsPage from './pages/TermsPage.jsx';
 import SupportPage from './pages/SupportPage.jsx';
 import DeleteAccountPage from './pages/DeleteAccountPage.jsx';
+import NotFoundPage from './pages/NotFoundPage.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import DialogHost from './components/DialogHost.jsx';
+import SkipLink from './components/SkipLink.jsx';
 import { initStorage } from './lib/storage';
 import { initCrashReporting } from './lib/crashReporting';
 import { SCREENSHOT_MODE, isAppShell, isNative, nativePlatform } from './lib/platform';
@@ -81,6 +84,7 @@ function render() {
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
+    <SkipLink />
     <AuthProvider>
       <BrowserRouter>
         <Routes>
@@ -100,9 +104,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route path="/support" element={<SupportPage />} />
           <Route path="/delete-account" element={<DeleteAccountPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

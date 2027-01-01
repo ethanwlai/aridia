@@ -1510,7 +1510,9 @@ const App = () => {
                   }}
                 >
                   {/* Tasks Card */}
-                  <div 
+                  <button
+                    type="button"
+                    aria-pressed={selectedDashboardButton === 'tasks'}
                     style={{
                       background: selectedDashboardButton === 'tasks' 
                         ? 'linear-gradient(135deg, #a084e8 0%, #8b5cf6 100%)' 
@@ -1527,7 +1529,9 @@ const App = () => {
                       border: selectedDashboardButton === 'tasks' ? 'none' : '1px solid #a084e8',
                       cursor: 'pointer',
                       transition: 'all 0.2s ease',
-                      caretColor: 'transparent'
+                      caretColor: 'transparent',
+                      font: 'inherit',
+                      color: 'inherit'
                     }}
                     onClick={() => setSelectedDashboardButton('tasks')}
                   >
@@ -1545,10 +1549,12 @@ const App = () => {
                     }}>
                       Tasks
                     </span>
-                  </div>
+                  </button>
 
                   {/* Events Card */}
-                  <div 
+                  <button
+                    type="button"
+                    aria-pressed={selectedDashboardButton === 'events'}
                     style={{
                       background: selectedDashboardButton === 'events' 
                         ? 'linear-gradient(135deg, #a084e8 0%, #8b5cf6 100%)' 
@@ -1565,7 +1571,9 @@ const App = () => {
                       border: selectedDashboardButton === 'events' ? 'none' : '1px solid #a084e8',
                       cursor: 'pointer',
                       transition: 'all 0.2s ease',
-                      caretColor: 'transparent'
+                      caretColor: 'transparent',
+                      font: 'inherit',
+                      color: 'inherit'
                     }}
                     onClick={() => setSelectedDashboardButton('events')}
                   >
@@ -1583,10 +1591,12 @@ const App = () => {
                     }}>
                       {tasks.filter((item) => matchesDashboardFilter(item, 'events')).length === 1 ? 'Event' : 'Events'}
                     </span>
-                  </div>
+                  </button>
 
                   {/* Incomplete Card */}
-                  <div 
+                  <button
+                    type="button"
+                    aria-pressed={selectedDashboardButton === 'incomplete'}
                     style={{
                       background: selectedDashboardButton === 'incomplete' 
                         ? 'linear-gradient(135deg, #a084e8 0%, #8b5cf6 100%)' 
@@ -1603,7 +1613,9 @@ const App = () => {
                       border: selectedDashboardButton === 'incomplete' ? 'none' : '1px solid #a084e8',
                       cursor: 'pointer',
                       transition: 'all 0.2s ease',
-                      caretColor: 'transparent'
+                      caretColor: 'transparent',
+                      font: 'inherit',
+                      color: 'inherit'
                     }}
                     onClick={() => setSelectedDashboardButton('incomplete')}
                   >
@@ -1621,10 +1633,12 @@ const App = () => {
                     }}>
                       Incomplete
                     </span>
-                  </div>
+                  </button>
 
                   {/* Completed Card */}
-                  <div 
+                  <button
+                    type="button"
+                    aria-pressed={selectedDashboardButton === 'completed'}
                     style={{
                       background: selectedDashboardButton === 'completed' 
                         ? 'linear-gradient(135deg, #a084e8 0%, #8b5cf6 100%)' 
@@ -1641,7 +1655,9 @@ const App = () => {
                       border: selectedDashboardButton === 'completed' ? 'none' : '1px solid #a084e8',
                       cursor: 'pointer',
                       transition: 'all 0.2s ease',
-                      caretColor: 'transparent'
+                      caretColor: 'transparent',
+                      font: 'inherit',
+                      color: 'inherit'
                     }}
                     onClick={() => setSelectedDashboardButton('completed')}
                   >
@@ -1659,7 +1675,7 @@ const App = () => {
                     }}>
                       Completed
                     </span>
-                  </div>
+                  </button>
                 </div>
 
                 {/* Aridia Classic Section */}

@@ -1,6 +1,8 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { handleWeatherApi } from './api/_lib/weather.mjs'
+import { missingProductionEnv } from './scripts/production-env.mjs'
+import appConfig from './app.config.json' with { type: 'json' }
 
 function clientIp(req) {
   const forwarded = req.headers['x-forwarded-for']
@@ -53,7 +55,56 @@ function weatherProxyPlugin() {
   }
 }
 
+function productionEnvPlugin() {
+  return {
+    name: 'aridia-production-env',
+    apply: 'build',
+    configResolved(config) {
+      if (config.mode !== 'production') return
+      const env = { ...loadEnv(config.mode, config.envDir, ''), ...process.env }
+      const missing = missingProductionEnv(env)
+      if (missing.length) {
+        throw new Error(`Production build stopped. Missing required settings: ${missing.join(', ')}`)
+      }
+    },
+  }
+}
+
+function siteUrlFromEnv(env) {
+  return String(env.VITE_SITE_URL || appConfig.siteUrl || '').replace(/\/+$/, '')
+}
+
+function siteMetadataPlugin() {
+  return {
+    name: 'aridia-site-metadata',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, ctx) {
+        const env = { ...loadEnv(ctx.server?.config.mode || 'production', process.cwd(), ''), ...process.env }
+        const siteUrl = siteUrlFromEnv(env)
+        if (!siteUrl) return html
+        return html.replaceAll('https://aridia.vercel.app', siteUrl)
+      },
+    },
+    generateBundle() {
+      const env = { ...loadEnv('production', process.cwd(), ''), ...process.env }
+      const siteUrl = siteUrlFromEnv(env)
+      if (!siteUrl || siteUrl === 'https://aridia.vercel.app') return
+      this.emitFile({
+        type: 'asset',
+        fileName: 'robots.txt',
+        source: `User-agent: *\nAllow: /\nDisallow: /login\nDisallow: /signup\nDisallow: /account\nDisallow: /settings\nDisallow: /forgot-password\nDisallow: /reset-password\nDisallow: /auth/\n\nSitemap: ${siteUrl}/sitemap.xml\n`,
+      })
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sitemap.xml',
+        source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteUrl}/</loc></url>\n  <url><loc>${siteUrl}/privacy</loc></url>\n  <url><loc>${siteUrl}/terms</loc></url>\n  <url><loc>${siteUrl}/support</loc></url>\n  <url><loc>${siteUrl}/delete-account</loc></url>\n</urlset>\n`,
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), weatherProxyPlugin()],
+  plugins: [react(), weatherProxyPlugin(), productionEnvPlugin(), siteMetadataPlugin()],
 })

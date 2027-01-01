@@ -33,7 +33,7 @@ export default function DeleteAccountPage() {
         If you cannot sign in, email <ContactEmail /> from the address on the account and ask us to delete it.
       </p>
       <p>
-        <Link to="/privacy">Privacy Policy</Link> · <Link to="/support">Support</Link>
+        <Link to="/privacy">Privacy Policy</Link> · <Link to="/terms">Terms of Service</Link> · <Link to="/support">Support</Link>
       </p>
     </InfoPage>
   );

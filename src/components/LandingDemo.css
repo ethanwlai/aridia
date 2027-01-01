@@ -369,6 +369,29 @@
   font-size: 0.62rem;
 }
 
+.landing-demo .stacked-block-label,
+.landing-demo .task-text-element,
+.landing-demo .stacked-block-label-time {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  display: block !important;
+  -webkit-line-clamp: unset !important;
+}
+
+@media (max-width: 480px) {
+  .landing-demo-week-head,
+  .landing-demo-week-body {
+    min-width: 640px;
+  }
+
+  .landing-demo-week {
+    overflow-x: auto;
+  }
+}
+
 @media (max-width: 900px) {
   .landing-demo-product {
     height: 360px;

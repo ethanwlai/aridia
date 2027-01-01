@@ -5,9 +5,14 @@
   height: 100%;
   width: 100%;
   background: white;
-  overflow: hidden;
+  overflow: auto;
   position: relative;
   color: #222;
+}
+
+html.layout-wide .month-view,
+html.layout-medium .month-view {
+  min-width: 520px;
 }
 
 .year-view,

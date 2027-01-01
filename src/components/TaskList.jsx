@@ -338,7 +338,7 @@ const TaskList = ({ tasks, title = 'Task List', onDelete, onEdit, onUpdateStatus
                            overflow: 'hidden',
                            textOverflow: 'ellipsis',
                            whiteSpace: 'nowrap',
-                           maxWidth: isCompact ? 'none' : '80px'
+                           maxWidth: 'none'
                          }}>
                            {formattedDate}
                          </span>

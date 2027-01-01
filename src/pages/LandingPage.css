@@ -58,6 +58,46 @@
   padding: 0.45rem 0.95rem;
 }
 
+.landing-nav-account {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: min(280px, 70vw);
+  min-width: 0;
+  color: white;
+  text-decoration: none;
+  font-family: 'Karla', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.landing-nav-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #a084e8;
+  background: #1c0033;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.landing-nav-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.landing-nav-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .landing-hero {
   flex: 1;
   min-height: 0;
@@ -227,6 +267,10 @@
   .landing-nav-end {
     width: 100%;
     margin-left: 0;
+  }
+
+  .landing-nav-account {
+    max-width: min(240px, 80vw);
   }
 
   .landing-lead {

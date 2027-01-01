@@ -27,7 +27,7 @@ export default function SupportPage() {
           <p>{answer}</p>
         </details>
       ))}
-      <p><Link to="/privacy">Privacy Policy</Link> · <Link to="/delete-account">Delete account</Link></p>
+      <p><Link to="/privacy">Privacy Policy</Link> · <Link to="/terms">Terms of Service</Link> · <Link to="/delete-account">Delete account</Link></p>
     </InfoPage>
   );
 }

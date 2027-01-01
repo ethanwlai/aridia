@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { isVerifiedUser } from '../lib/authErrors';
 import './AccountMenu.css';
 
-function accountAvatarUrl(user) {
+export function accountAvatarUrl(user) {
   const meta = user?.user_metadata ?? {};
   if (meta.avatar_url) return meta.avatar_url;
   if (meta.picture) return meta.picture;
@@ -12,6 +12,13 @@ function accountAvatarUrl(user) {
   const google = identities.find((identity) => identity.provider === 'google');
   const data = google?.identity_data ?? {};
   return data.avatar_url || data.picture || '';
+}
+
+export function accountDisplayName(user) {
+  const meta = user?.user_metadata ?? {};
+  const named = [meta.full_name, meta.name].find((value) => typeof value === 'string' && value.trim());
+  if (named) return named.trim();
+  return user?.email || 'Account';
 }
 
 export default function AccountMenu() {
@@ -89,6 +96,7 @@ export default function AccountMenu() {
           <Link role="menuitem" to="/settings" onClick={close}>Settings</Link>
           <Link role="menuitem" to="/support" onClick={close}>Support</Link>
           <Link role="menuitem" to="/privacy" onClick={close}>Privacy</Link>
+          <Link role="menuitem" to="/terms" onClick={close}>Terms</Link>
           {signedIn && <button type="button" role="menuitem" onClick={handleSignOut}>Log out</button>}
           {signOutError && <p className="account-dropdown-error">{signOutError}</p>}
         </div>
