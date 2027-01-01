@@ -5,12 +5,19 @@
       "headers": [
         { "key": "Content-Type", "value": "application/json" }
       ]
+    },
+    {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" }
+      ]
     }
   ],
   "rewrites": [
     { "source": "/.well-known/apple-app-site-association", "destination": "/api/apple-app-site-association" },
+    { "source": "/.well-known/assetlinks.json", "destination": "/api/assetlinks" },
     { "source": "/api/weather", "destination": "/api/weather" },
     { "source": "/api/geocode", "destination": "/api/geocode" },
-    { "source": "/((?!api/|\\.well-known/apple-app-site-association).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|\\.well-known/apple-app-site-association|\\.well-known/assetlinks\\.json).*)", "destination": "/index.html" }
   ]
 }

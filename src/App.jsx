@@ -42,6 +42,7 @@ import { useSettings } from './lib/settings';
 import { syncReminders } from './lib/reminders';
 import { reportError } from './lib/crashReporting';
 import { SCREENSHOT_MODE } from './lib/platform';
+import { registerBackHandler } from './lib/androidBack';
 import { screenshotScene } from './lib/screenshotMode';
 import './index.css';
 
@@ -573,7 +574,8 @@ const App = () => {
       const cursorDate = new Date(date);
       let cursor = startMinutes;
       let guard = 0;
-      while (remaining > 0 && guard < 400) {
+      const guardLimit = Math.ceil(duration / (24 * 60)) + 2;
+      while (remaining > 0 && guard < guardLimit) {
         guard += 1;
         const dateStr = formatDate(cursorDate);
         const take = Math.min(remaining, 24 * 60 - cursor);
@@ -739,6 +741,27 @@ const App = () => {
     setDrawerShown(false);
     if (prefersReducedMotion()) setDrawerPresent(false);
   }, []);
+
+  useEffect(() => registerBackHandler(() => {
+    if (editCardPos && editingTask) {
+      setEditCardPos(null);
+      setEditingTask(null);
+      return true;
+    }
+    if (panelDate) {
+      setPanelDate(null);
+      return true;
+    }
+    if (drawerOpen) {
+      closeDrawer();
+      return true;
+    }
+    if (searchResults) {
+      setSearchResults(null);
+      return true;
+    }
+    return false;
+  }), [editCardPos, editingTask, panelDate, drawerOpen, searchResults, closeDrawer]);
 
   const openDrawer = useCallback((section = 'agenda') => {
     setDrawerSection(section === 'tasks' ? 'tasks' : 'agenda');
@@ -1558,7 +1581,7 @@ const App = () => {
                       color: 'white',
                       fontWeight: 500
                     }}>
-                      Events
+                      {tasks.filter((item) => matchesDashboardFilter(item, 'events')).length === 1 ? 'Event' : 'Events'}
                     </span>
                   </div>
 
@@ -1831,8 +1854,10 @@ const App = () => {
                     duration: task.duration,
                     taskType: task.taskType,
                     type: task.type,
-                    endDeadline: task.endDeadline ?? null,
                   };
+                  if (Object.prototype.hasOwnProperty.call(task, 'endDeadline')) {
+                    updates.endDeadline = task.endDeadline ?? null;
+                  }
                   if (task.startTime && task.endTime) {
                     updates.startTime = task.startTime;
                     updates.endTime = task.endTime;
@@ -1884,8 +1909,10 @@ const App = () => {
                   duration: task.duration,
                   taskType: task.taskType,
                   type: task.type,
-                  endDeadline: task.endDeadline ?? null,
                 };
+                if (Object.prototype.hasOwnProperty.call(task, 'endDeadline')) {
+                  updates.endDeadline = task.endDeadline ?? null;
+                }
                 if (task.startTime && task.endTime) {
                   updates.startTime = task.startTime;
                   updates.endTime = task.endTime;

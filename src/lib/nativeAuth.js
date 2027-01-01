@@ -1,4 +1,5 @@
-import { APP_ID, UNIVERSAL_LINK_DOMAIN } from './platform';
+import { Capacitor } from '@capacitor/core';
+import { APP_ID, APPLE_REDIRECT_URL, APPLE_SERVICES_ID, UNIVERSAL_LINK_DOMAIN } from './platform';
 import { readAuthCallbackParams } from './authErrors';
 
 const EMAIL_PATHS = ['/auth/confirm', '/reset-password'];
@@ -21,7 +22,15 @@ export async function requestAppleCredential({ scopes = ['EMAIL', 'FULL_NAME'] }
   const { AppleSignIn } = await import('@capawesome/capacitor-apple-sign-in');
   const nonce = await createNonce();
   try {
-    const result = await AppleSignIn.signIn({ scopes, nonce: nonce.hashed });
+    if (Capacitor.getPlatform() !== 'ios') {
+      if (!APPLE_SERVICES_ID) throw new Error('Sign in with Apple is not configured for this app.');
+      await AppleSignIn.initialize({ clientId: APPLE_SERVICES_ID });
+    }
+    const result = await AppleSignIn.signIn({
+      scopes,
+      nonce: nonce.hashed,
+      ...(Capacitor.getPlatform() !== 'ios' ? { redirectUrl: APPLE_REDIRECT_URL } : {}),
+    });
     return { ...result, rawNonce: nonce.raw };
   } catch (err) {
     if (err?.code === 'SIGN_IN_CANCELED' || /cancel/i.test(err?.message || '')) throw canceledError();

@@ -31,6 +31,16 @@ dist-ssr
 *.ipa
 *.xcarchive
 
+# Android signing material and local SDK paths
+*.jks
+*.keystore
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+
 # Local screenshot and build output
 store/screenshots
+store/play
 supabase/.temp

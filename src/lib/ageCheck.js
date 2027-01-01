@@ -14,6 +14,7 @@ export function isBelowMinimumAge(result) {
 
 /**
  * Asks the OS for an age range only where regulation requires it.
+ * iOS uses Declared Age Range. Android uses Play Age Signals through the same plugin.
  * The result stays in memory and is never sent anywhere.
  * Resolves to true when account creation is allowed.
  */

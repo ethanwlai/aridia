@@ -15,7 +15,7 @@ import {
   passwordResetRedirectTo,
   toAuthError,
 } from '../lib/authErrors';
-import { APPLE_WEB_SIGNIN, SCREENSHOT_MODE, isNative, oauthCallbackUrl } from '../lib/platform';
+import { APPLE_WEB_SIGNIN, SCREENSHOT_MODE, appleSignInAvailable, isNative, nativePlatform, oauthCallbackUrl } from '../lib/platform';
 import { isOffline, isTransientError, onReconnect, withTimeout } from '../lib/network';
 import { clearAllLocalData, clearSearchHistory, flushStorage, readJson, storage, writeJson } from '../lib/storage';
 import { AGE_BLOCKED_MESSAGE, canCreateAccount } from '../lib/ageCheck';
@@ -150,7 +150,7 @@ export function AuthProvider({ children }) {
     return true;
   }, []);
 
-  // OAuth callbacks and universal links that open the iOS app.
+  // OAuth callbacks and app links that open the native app.
   useEffect(() => {
     if (!supabase || !isNative() || SCREENSHOT_MODE) return undefined;
     let handle = null;
@@ -304,7 +304,7 @@ export function AuthProvider({ children }) {
     requireOnline();
     await requireAge();
     if (!isNative()) {
-      if (!APPLE_WEB_SIGNIN) throw new Error('Sign in with Apple is only available in the iOS app.');
+      if (!APPLE_WEB_SIGNIN) throw new Error('Sign in with Apple is only available in the Aridia apps.');
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'apple',
         options: { redirectTo: oauthCallbackUrl() },
@@ -411,11 +411,11 @@ export function AuthProvider({ children }) {
     const current = sessionRef.current;
     const isApple = hasAppleIdentity(current?.user);
     const body = {};
-    if (isApple && isNative()) {
+    if (isApple && isNative() && appleSignInAvailable()) {
       // A fresh authorization code lets the server revoke the Apple token.
       const credential = await requestAppleCredential();
       body.appleAuthorizationCode = credential.authorizationCode;
-      body.appleClient = 'ios';
+      body.appleClient = nativePlatform() === 'ios' ? 'ios' : 'web';
     } else if (isApple && current?.provider_refresh_token) {
       body.appleRefreshToken = current.provider_refresh_token;
       body.appleClient = 'web';

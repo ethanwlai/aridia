@@ -11,11 +11,18 @@ export const SUPPORT_EMAIL = (env.VITE_SUPPORT_EMAIL || '').trim();
 export const DEVELOPER_NAME = (env.VITE_DEVELOPER_NAME || '').trim();
 export const SENTRY_DSN = (env.VITE_SENTRY_DSN || '').trim();
 export const APPLE_WEB_SIGNIN = env.VITE_APPLE_WEB_SIGNIN === '1';
+export const APPLE_ANDROID_SIGNIN = env.VITE_APPLE_ANDROID_SIGNIN === '1';
+export const APPLE_SERVICES_ID = (env.VITE_APPLE_SERVICES_ID || '').trim();
+export const APPLE_REDIRECT_URL = (env.VITE_APPLE_REDIRECT_URL || `${SITE_URL}/`).trim();
 export const SCREENSHOT_MODE = env.VITE_SCREENSHOT_MODE === '1';
 
-/** True inside the Capacitor iOS shell. */
+/** True inside a Capacitor iOS or Android shell. */
 export function isNative() {
   return Capacitor.isNativePlatform();
+}
+
+export function nativePlatform() {
+  return Capacitor.getPlatform();
 }
 
 /** True when the app-style interface should render. `?native=1` previews it in development. */
@@ -33,7 +40,9 @@ export function isAppShell() {
 }
 
 export function appleSignInAvailable() {
-  return isAppShell() || APPLE_WEB_SIGNIN;
+  if (!isNative()) return isAppShell() || APPLE_WEB_SIGNIN;
+  if (nativePlatform() === 'android') return APPLE_ANDROID_SIGNIN && Boolean(APPLE_SERVICES_ID);
+  return true;
 }
 
 export function apiUrl(path) {

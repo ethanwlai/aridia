@@ -7,6 +7,8 @@ import { attachBackend, clearAllLocalData, clearSearchHistory, detachBackend, fl
 import { forecastByDate, formatTemp, roundCoord } from '../src/lib/weather';
 import { classifySwipe } from '../src/hooks/useSwipe';
 import { appSiteAssociation } from '../api/_lib/appSiteAssociation.mjs';
+import { assetLinks } from '../api/_lib/assetLinks.mjs';
+import { handleAndroidBack, registerBackHandler } from '../src/lib/androidBack';
 
 const opts = { appId: 'com.aridia.app', domain: 'app.example.com' };
 
@@ -49,6 +51,20 @@ describe('deep links', () => {
   it('serves the association only with a team id', () => {
     expect(appSiteAssociation({})).toBe(null);
     expect(appSiteAssociation({ APPLE_TEAM_ID: 'ABCDE12345' }).applinks.details[0].appIDs[0]).toMatch(/^ABCDE12345\./);
+  });
+
+  it('serves asset links only with a signing fingerprint', () => {
+    expect(assetLinks({})).toBe(null);
+    const fingerprint = 'AA:'.repeat(31) + 'AA';
+    expect(assetLinks({ ANDROID_SHA256_CERT_FINGERPRINTS: fingerprint })[0].target.package_name).toBe('com.aridia.app');
+  });
+});
+
+describe('android back button', () => {
+  it('lets a registered handler keep the app open', () => {
+    const stop = registerBackHandler(() => true);
+    expect(handleAndroidBack()).toBe(true);
+    stop();
   });
 });
 

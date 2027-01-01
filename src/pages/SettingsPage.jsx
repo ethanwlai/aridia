@@ -134,7 +134,7 @@ export default function SettingsPage() {
     const granted = await requestReminderPermission();
     setAsking(false);
     if (granted) updateSettings({ reminders: true });
-    else setReminderError('Notifications are off for Aridia. Turn them on in the Settings app to get reminders.');
+    else setReminderError('Notifications are off for Aridia. Turn them on in system Settings to get reminders.');
   };
 
   return (

@@ -8,6 +8,10 @@
     "backgroundColor": "#2e0066",
     "preferredContentMode": "mobile"
   },
+  "android": {
+    "backgroundColor": "#2e0066",
+    "allowMixedContent": false
+  },
   "plugins": {
     "SplashScreen": {
       "launchAutoHide": false,
@@ -19,7 +23,8 @@
         "banner",
         "list",
         "sound"
-      ]
+      ],
+      "iconColor": "#2e0066"
     }
   }
 }

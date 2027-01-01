@@ -1,4 +1,4 @@
-import { apiUrl, isNative, SCREENSHOT_MODE } from './platform';
+import { apiUrl, isNative, nativePlatform, SCREENSHOT_MODE } from './platform';
 import { withTimeout } from './network';
 import { readJson, removeKeys, writeJson } from './storage';
 import { updateSettings } from './settings';
@@ -26,6 +26,15 @@ export async function getDeviceCoords() {
   let coords;
   if (isNative()) {
     const { Geolocation } = await import('@capacitor/geolocation');
+    if (nativePlatform() === 'android') {
+      const current = await Geolocation.checkPermissions();
+      if (current.coarseLocation !== 'granted' && current.location !== 'granted') {
+        const next = await Geolocation.requestPermissions({ permissions: ['coarseLocation'] });
+        if (next.coarseLocation !== 'granted' && next.location !== 'granted') {
+          throw new Error('Location unavailable');
+        }
+      }
+    }
     ({ coords } = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 10000, maximumAge: FRESH_MS }));
   } else {
     if (!navigator.geolocation) throw new Error('Location unavailable');

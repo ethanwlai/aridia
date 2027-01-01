@@ -1,10 +1,10 @@
 # Setup guide
 
-This is the list of steps you have to do yourself. The app code, iOS project, and GitHub workflows cannot finish these for you.
+This is the list of steps you have to do yourself. The app code, iOS project, Android project, and GitHub workflows cannot finish these for you.
 
 Placeholders such as `[YOUR NAME]` and `[YOUR SUPPORT EMAIL]` are for you to fill in. Do not invent a name or email.
 
-Work through the sections in order the first time. Later releases usually need only a new build, screenshots if the UI changed, and App Store Connect metadata.
+Work through the sections in order the first time. Later releases usually need only a new build, screenshots if the UI changed, and store metadata.
 
 ## 1. Apple Developer enrollment
 
@@ -106,7 +106,7 @@ The built-in Supabase mailer only delivers to organization members, at a low hou
 5. Supabase → Authentication → Providers → Google: paste the client ID and secret.
 6. If Google returns a nonce error, turn on Skip nonce check.
 
-The iOS app opens Google in an in-app browser and returns through `com.aridia.app://auth/callback`.
+The iOS and Android apps open Google in an in-app browser and return through `com.aridia.app://auth/callback`.
 
 ### Apple
 
@@ -123,7 +123,7 @@ Account deletion for Apple users needs the delete-account function secrets in th
 
 ### Delete-account function
 
-The iOS app and website call the `delete-account` Edge Function. Deploy it and set its secrets:
+The iOS app, Android app, and website call the `delete-account` Edge Function. Deploy it and set its secrets:
 
 ```
 supabase functions deploy delete-account
@@ -143,7 +143,7 @@ Supabase also injects the project URL and keys. If Apple secrets are missing, th
 
 ## 5. Vercel, weather, and the website
 
-The website is `https://aridia.vercel.app`. The iOS app calls that origin for weather and city search (`https://aridia.vercel.app/api/weather` and `/api/geocode`). **Deploy the weather API before you expect weather to work in the iOS app.** A TestFlight build cannot use the Vite dev server.
+The website is `https://aridia.vercel.app`. The iOS and Android apps call that origin for weather and city search (`https://aridia.vercel.app/api/weather` and `/api/geocode`). **Deploy the weather API before you expect weather to work in the native apps.** A TestFlight or Play build cannot use the Vite dev server.
 
 On the Vercel project, set:
 
@@ -354,3 +354,85 @@ These checks need a real iPhone or iPad. They could not be verified on Windows.
 ## 15. Local env file
 
 Copy `.env.example` to `.env.local` and fill in the values. See that file for the full list. Do not commit `.env.local`.
+
+## 16. Google Play Console
+
+1. Create a Play Console developer account at [play.google.com/console](https://play.google.com/console). You must be 18 or older. The registration fee is a one-time US$25.
+2. Choose a personal or organization account. A personal account is simpler if you do not already have a company with a D-U-N-S number. Personal accounts created after November 13, 2023 must finish the closed test in [closed-testing.md](play-store/closed-testing.md) before production.
+3. Complete identity verification. Personal accounts also need device verification in the Play Console mobile app.
+4. Create the app:
+   - App name: use [play-store/listing.md](play-store/listing.md)
+   - Default language: English
+   - App or game: App
+   - Free or paid: Free
+5. The package name must match `appId` in `app.config.json` (`com.aridia.app` unless you changed it).
+
+## 17. Android package, signing, and first bundle
+
+The Android project targets API 37 and requires Android 8 or later.
+
+1. Install Android Studio or the Android SDK command-line tools, plus JDK 21.
+2. Create an upload keystore and keep an offline backup. Do not commit the keystore.
+
+```
+keytool -genkeypair -v -keystore aridia-upload.keystore -alias aridia -keyalg RSA -keysize 2048 -validity 10000
+```
+
+3. Set these only in your shell or CI secrets, never in git:
+   - `ANDROID_KEYSTORE_PATH`
+   - `ANDROID_KEYSTORE_PASSWORD`
+   - `ANDROID_KEY_ALIAS`
+   - `ANDROID_KEY_PASSWORD`
+4. Run `npm run android:bundle`. Without a keystore, the script builds a debug bundle for local checks. With a keystore, it builds a signed release bundle.
+5. In Play Console, create the app, then upload the first AAB to Internal testing. New apps use Play App Signing. Keep your upload key; Google holds the app signing key.
+6. After the first upload, copy the **app signing key** SHA-256 fingerprint from Play Console → Test and release → Setup → App signing. You need that fingerprint for App Links.
+
+Windows can build Android locally. A physical Android phone is still required for sign-in, notifications, location, and the back button.
+
+## 18. Play Console app content
+
+Fill in:
+
+- Listing fields and graphics from [play-store/listing.md](play-store/listing.md)
+- Data safety from [play-store/data-safety.md](play-store/data-safety.md)
+- Content rating from [play-store/content-rating.md](play-store/content-rating.md)
+- Review notes and demo account from [play-store/review-notes.md](play-store/review-notes.md)
+- Privacy policy: `https://aridia.vercel.app/privacy`
+- Account deletion URL: `https://aridia.vercel.app/delete-account`
+- Ads: No
+- Target audience: 13 and older, not Designed for Families
+
+`https://aridia.vercel.app/delete-account` must stay publicly reachable. Signed-out users can sign in there and delete the account, or email support.
+
+## 19. Android App Links
+
+App Links are optional. The custom scheme `com.aridia.app://auth/callback` already handles Google sign-in return.
+
+To open confirmation and reset links in the Android app:
+
+1. Set `VITE_UNIVERSAL_LINK_DOMAIN` to the hostname, with no scheme.
+2. Set `ANDROID_SHA256_CERT_FINGERPRINTS` on Vercel to the Play app signing SHA-256 fingerprint.
+3. Run `npm run android:configure`, then rebuild.
+4. Confirm that `https://[DOMAIN]/.well-known/assetlinks.json` returns JSON.
+
+## 20. Android device test checklist
+
+These checks need a real Android phone. They cannot be finished from the Windows emulator alone if no emulator image is installed.
+
+- Install a debug or internal-testing build. Confirm the icon, splash, and display name.
+- Continue as guest. Create a task. Force-stop and reopen. The guest calendar should still be there.
+- Sign up with email. Open the confirmation link.
+- Sign in with Google. Finish in the in-app browser and return to the calendar.
+- Use the system Back button to close a create sheet, the drawer, and Settings.
+- Rotate the phone and a tablet or foldable if you have one. The calendar should fill the window and keep the current view.
+- Settings → weather: leave it off first. Then use location, then a city search. Location permission should be approximate.
+- Settings → Upcoming reminders: turn on, allow notifications, and confirm a notice about 10 minutes before a timed item.
+- Account deletion: menu → Account → Delete account. Also open `/delete-account` in Chrome, sign in, and confirm deletion works without the app.
+- TalkBack: sign in, create a task, open Settings.
+
+## 21. After the first Play upload
+
+- Personal accounts: keep at least 12 closed testers opted in for 14 continuous days, then apply for production.
+- Starting **January 27, 2027**, apps that request precise location must meet the location minimum-scope policy. Aridia requests coarse location only.
+- Starting **April 2027**, new apps and updates must meet Tier 3 adaptive quality and include foldable screenshots.
+- Starting **August 2027**, new apps and updates must target API 37. This project already targets API 37.

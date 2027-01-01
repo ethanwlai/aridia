@@ -1,5 +1,5 @@
 // Crash reporting stays off unless a Sentry DSN is configured and the user opts in.
-import { SENTRY_DSN, SCREENSHOT_MODE, isNative } from './platform';
+import { SENTRY_DSN, SCREENSHOT_MODE, nativePlatform } from './platform';
 import { getSettings } from './settings';
 
 export const crashReportingAvailable = Boolean(SENTRY_DSN) && !SCREENSHOT_MODE;
@@ -65,7 +65,7 @@ export async function setCrashReporting(on) {
     Sentry.init({
       dsn: SENTRY_DSN,
       release: `aridia@${import.meta.env.VITE_APP_VERSION || '1.0.0'}`,
-      environment: isNative() ? 'ios' : 'web',
+      environment: nativePlatform(),
       sendDefaultPii: false,
       tracesSampleRate: 0,
       integrations: (defaults) => defaults.filter((i) => i.name !== 'BrowserSession'),

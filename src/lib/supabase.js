@@ -16,7 +16,8 @@ export const AUTH_STORAGE_KEY = isSupabaseConfigured
   ? `sb-${new URL(url).hostname.split('.')[0]}-auth-token`
   : '';
 
-// iOS keeps Keychain items after the app is deleted. Drop them on a fresh install.
+// Native secure storage (iOS Keychain, Android Keystore) can survive an uninstall.
+// Drop leftover session keys on a fresh install.
 let keychainReady = null;
 function prepareKeychain() {
   if (!keychainReady) {
@@ -24,7 +25,7 @@ function prepareKeychain() {
       if (storage.getItem(INSTALLED_KEY)) return;
       await SecureStorage.clear({ prefix: KEYCHAIN_PREFIX });
       storage.setItem(INSTALLED_KEY, '1');
-    })().catch((err) => console.error('Keychain setup failed', err));
+    })().catch((err) => console.error('Secure storage setup failed', err));
   }
   return keychainReady;
 }
