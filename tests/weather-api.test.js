@@ -232,6 +232,15 @@ describe('shared api behavior', () => {
     expect(denied.headers.Vary).toBe('Origin');
   });
 
+  it('allows the Android WebView origin', async () => {
+    const result = await call('/api/weather', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://localhost' },
+    });
+    expect(result.status).toBe(204);
+    expect(result.headers['Access-Control-Allow-Origin']).toBe('https://localhost');
+  });
+
   it('rate limits a client after 60 requests in a minute', async () => {
     fetch.mockResolvedValue(jsonResponse(200, daily40()));
     let last;

@@ -13,10 +13,15 @@
     "ios:configure": "node scripts/configure-ios.mjs",
     "ios:build": "node scripts/build-ios.mjs",
     "ios:build:screenshots": "node scripts/build-ios.mjs --screenshots",
+    "android:configure": "node scripts/configure-android.mjs",
+    "android:build": "node scripts/build-android.mjs",
+    "android:build:screenshots": "node scripts/build-android.mjs --screenshots",
+    "android:bundle": "node scripts/build-android.mjs --bundle",
     "assets": "node scripts/generate-assets.mjs",
     "screenshots": "node scripts/capture-screenshots.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
     "@capacitor/app": "^9.0.3",
     "@capacitor/browser": "^9.0.3",
     "@capacitor/core": "^9.2.1",

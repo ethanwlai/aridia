@@ -7,7 +7,7 @@ import { SENTRY_DSN } from '../lib/platform';
 export default function PrivacyPage() {
   return (
     <InfoPage title="Privacy Policy">
-      <p className="auth-muted">Last updated December 30, 2026</p>
+      <p className="auth-muted">Last updated December 31, 2026</p>
       <p>
         Aridia is a calendar and task planner operated by <DeveloperName /> (&quot;we&quot;). This policy explains what
         information Aridia handles and the choices you have.
@@ -49,15 +49,18 @@ export default function PrivacyPage() {
       <h2>On your device</h2>
       <p>
         Settings, recent searches, and reminders stay on your device. Recent searches are cleared when you log out. In
-        the iOS app, your sign-in session is kept in the iOS Keychain. Where the law requires it, the iOS app asks Apple
-        whether your age range allows an account. That answer isn&apos;t stored or sent to us.
+        the iOS app, your sign-in session is kept in the iOS Keychain. In the Android app, it is kept in the Android
+        Keystore. Where the law requires it, the apps ask the operating system whether your age range allows an account.
+        That answer isn&apos;t stored or sent to us.
       </p>
 
-      <h2>Retention and deletion</h2>
+      <h2 id="delete-account">Retention and deletion</h2>
       <p>
         We keep account data until you delete your account. To do that, open the menu, choose Account, then Delete
-        account. This permanently removes your account and synced calendar. Copies in our providers&apos; backups expire
-        on their normal schedule. Guest data is removed when you delete the app or clear your browser data.
+        account. You can also open the <Link to="/delete-account">Delete account</Link> page on the Aridia website
+        without reinstalling the app. This permanently removes your account and synced calendar. Copies in our
+        providers&apos; backups expire on their normal schedule. Guest data is removed when you delete the app or clear
+        your browser data.
       </p>
 
       <h2>Your rights</h2>

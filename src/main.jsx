@@ -13,11 +13,13 @@ import RootPage from './pages/RootPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import PrivacyPage from './pages/PrivacyPage.jsx';
 import SupportPage from './pages/SupportPage.jsx';
+import DeleteAccountPage from './pages/DeleteAccountPage.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import DialogHost from './components/DialogHost.jsx';
 import { initStorage } from './lib/storage';
 import { initCrashReporting } from './lib/crashReporting';
-import { SCREENSHOT_MODE, isAppShell, isNative } from './lib/platform';
+import { SCREENSHOT_MODE, isAppShell, isNative, nativePlatform } from './lib/platform';
+import { handleAndroidBack } from './lib/androidBack';
 import '@fontsource/karla/300.css';
 import '@fontsource/karla/400.css';
 import '@fontsource/karla/700.css';
@@ -65,6 +67,13 @@ async function start() {
     prepareScreenshotMode();
   }
   initCrashReporting();
+  if (nativePlatform() === 'android') {
+    import('@capacitor/app').then(({ App }) => {
+      App.addListener('backButton', () => {
+        if (!handleAndroidBack()) App.exitApp();
+      });
+    }).catch(() => {});
+  }
   render();
 }
 
@@ -92,6 +101,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/support" element={<SupportPage />} />
+          <Route path="/delete-account" element={<DeleteAccountPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

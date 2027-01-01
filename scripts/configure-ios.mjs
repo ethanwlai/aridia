@@ -26,6 +26,7 @@ cap.appId = config.appId;
 cap.appName = config.appName;
 cap.backgroundColor = config.backgroundColor;
 cap.ios.backgroundColor = config.backgroundColor;
+cap.android = { ...(cap.android || {}), backgroundColor: config.backgroundColor };
 cap.plugins.SplashScreen.backgroundColor = config.backgroundColor;
 write('capacitor.config.json', `${JSON.stringify(cap, null, 2)}\n`);
 

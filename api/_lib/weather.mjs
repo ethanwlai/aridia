@@ -17,7 +17,7 @@ const rateBuckets = new Map();
 
 
 function allowedOrigins() {
-  const origins = new Set(['capacitor://localhost']);
+  const origins = new Set(['capacitor://localhost', 'https://localhost', 'http://localhost']);
   try {
     origins.add(new URL(appConfig.siteUrl).origin);
   } catch {

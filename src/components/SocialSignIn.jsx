@@ -40,6 +40,7 @@ export function LegalLinks({ className = '' }) {
     <nav className={`legal-links ${className}`.trim()} aria-label="Legal and support">
       <Link to="/privacy">Privacy</Link>
       <Link to="/support">Support</Link>
+      <Link to="/delete-account">Delete account</Link>
     </nav>
   );
 }

@@ -20,6 +20,13 @@ const DEVICES = [
   { name: 'iphone-duo-outer', width: 466, height: 678, scale: 3, top: 40, bottom: 24 },
   { name: 'iphone-duo-inner', width: 669, height: 951, scale: 3, top: 40, bottom: 24 },
   { name: 'ipad-13', width: 1032, height: 1376, scale: 2, top: 24, bottom: 20 },
+  { name: 'android-phone', width: 360, height: 800, scale: 3, top: 36, bottom: 24 },
+  { name: 'android-phone-xl', width: 412, height: 915, scale: 3, top: 36, bottom: 24 },
+  { name: 'android-tablet-7', width: 600, height: 960, scale: 2, top: 24, bottom: 20 },
+  { name: 'android-tablet-10', width: 800, height: 1280, scale: 2, top: 24, bottom: 20 },
+  { name: 'android-fold-inner-1x1', width: 884, height: 884, scale: 2, top: 24, bottom: 20 },
+  { name: 'android-fold-inner-4x3', width: 1024, height: 768, scale: 2, top: 24, bottom: 20 },
+  { name: 'android-fold-outer-10x16', width: 540, height: 864, scale: 2, top: 28, bottom: 20 },
 ];
 const SCENES = ['calendar', 'week', 'month', 'tasks', 'create'];
 

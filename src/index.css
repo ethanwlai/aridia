@@ -35,6 +35,15 @@ html:has(.auth-page) #root {
   background: #2e0066;
 }
 
+html.app-shell,
+html.app-shell body,
+html.app-shell #root {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
 html:has(.auth-page) #root {
   height: auto;
   min-height: 100%;
@@ -660,7 +669,8 @@ html.layout-compact .frame-box {
   background: white;
   height: 100%;
   width: 100%;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   container-type: inline-size;
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE and Edge */
@@ -1492,10 +1502,43 @@ html.layout-drawer .day-timeline-scroll {
   touch-action: pan-y;
 }
 
+.calendar-grid .header-row,
+.calendar-grid .calendar-scroll-area,
+.calendar-grid .calendar-week-grid {
+  min-width: calc(80px + 7 * 72px);
+}
+
 .calendar-grid--condensed .header-row,
 .calendar-grid--condensed .calendar-grid-body,
 .calendar-grid--condensed .calendar-scroll-area > div {
   --time-col-width: 58px;
+}
+
+.calendar-grid--condensed .header-row,
+.calendar-grid--condensed .calendar-scroll-area,
+.calendar-grid--condensed .calendar-week-grid {
+  min-width: calc(58px + 7 * 96px);
+}
+
+.calendar-grid--condensed .calendar-time-block .task-text-element,
+.calendar-grid--condensed .calendar-time-block .stacked-block-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.calendar-week-hint {
+  margin: 0;
+  padding: 0.35rem 0.75rem 0.5rem;
+  color: #666;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+html.layout-drawer .taskform-name-row {
+  flex-direction: column;
 }
 
 .calendar-grid--condensed .calendar-cell.time-column {
@@ -1561,6 +1604,21 @@ html.pointer-coarse .task-complete-btn,
 html.pointer-coarse .task-actions-dropdown-trigger,
 html.pointer-coarse .day-block-action {
   opacity: 1 !important;
+}
+
+.calendar-grid--condensed .calendar-time-block:hover .task-edit-btn,
+.calendar-grid--condensed .calendar-time-block:hover .task-delete-btn,
+.calendar-grid--condensed .calendar-time-block:hover .task-complete-btn,
+.calendar-grid--condensed .calendar-time-block:hover .task-actions-dropdown-trigger,
+.calendar-grid--condensed .calendar-time-block:focus-within .task-edit-btn,
+.calendar-grid--condensed .calendar-time-block:focus-within .task-delete-btn,
+.calendar-grid--condensed .calendar-time-block:focus-within .task-complete-btn,
+.calendar-grid--condensed .calendar-time-block:focus-within .task-actions-dropdown-trigger,
+.calendar-grid--condensed .calendar-time-block.is-selected .task-edit-btn,
+.calendar-grid--condensed .calendar-time-block.is-selected .task-delete-btn,
+.calendar-grid--condensed .calendar-time-block.is-selected .task-complete-btn,
+.calendar-grid--condensed .calendar-time-block.is-selected .task-actions-dropdown-trigger {
+  display: flex !important;
 }
 
 html.pointer-coarse .calendar-grid--condensed .task-action-buttons-inline,

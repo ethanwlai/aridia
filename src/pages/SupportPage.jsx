@@ -9,8 +9,8 @@ const FAQ = [
   ['Can I use Aridia offline?', 'Yes. Your calendar stays available offline, and changes you make sync when you reconnect.'],
   ['I didn\'t get a confirmation or reset email.', 'Check your spam folder, wait a few minutes, then request another email. If you signed up with Apple or Google, use that same button to sign in.'],
   ['How do I turn on weather?', 'Open Settings and choose Use my location or search for a city. You can also switch between Fahrenheit and Celsius there.'],
-  ['How do reminders work?', 'In the iOS app, turn on Upcoming reminders in Settings. You\'ll get a notification 10 minutes before scheduled tasks and events.'],
-  ['How do I delete my account?', 'Open the menu, choose Account, then Delete account. This permanently removes your account and calendar. If you can\'t sign in, email us from the address on the account.'],
+  ['How do reminders work?', 'In the Aridia app, turn on Upcoming reminders in Settings. You\'ll get a notification 10 minutes before scheduled tasks and events.'],
+  ['How do I delete my account?', 'Open the menu, choose Account, then Delete account. You can also visit the Delete account page on the Aridia website. This permanently removes your account and calendar. If you can\'t sign in, email us from the address on the account.'],
 ];
 
 export default function SupportPage() {
@@ -27,7 +27,7 @@ export default function SupportPage() {
           <p>{answer}</p>
         </details>
       ))}
-      <p><Link to="/privacy">Privacy Policy</Link></p>
+      <p><Link to="/privacy">Privacy Policy</Link> · <Link to="/delete-account">Delete account</Link></p>
     </InfoPage>
   );
 }

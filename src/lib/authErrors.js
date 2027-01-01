@@ -41,7 +41,7 @@ export function passwordResetRedirectTo() {
   return emailLinkUrl('/reset-password');
 }
 
-/** True when an email link requested from the iOS app was opened in a web browser. */
+/** True when an email link requested from a native app was opened in a web browser. */
 export function openedFromAppEmail() {
   if (typeof window === 'undefined' || isNative()) return false;
   return new URLSearchParams(window.location.search).get('source') === 'app';

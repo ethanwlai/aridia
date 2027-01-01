@@ -1,6 +1,6 @@
-// Synchronous key-value storage. On the web this is localStorage. In the iOS app
-// values are held in memory and persisted to a file in the app container, because
-// iOS may evict web view storage.
+// Synchronous key-value storage. On the web this is localStorage. In the native
+// apps, values are held in memory and persisted to a file in the app container,
+// because the WebView may evict its own storage.
 import { isNative } from './platform';
 
 const FILE = 'aridia-store.json';

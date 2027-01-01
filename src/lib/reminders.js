@@ -1,8 +1,9 @@
-import { isAppShell, isNative } from './platform';
+import { isAppShell, isNative, nativePlatform } from './platform';
 
 export const REMINDER_LEAD_MINUTES = 10;
 // iOS keeps at most 64 pending local notifications per app.
 export const MAX_REMINDERS = 60;
+const ANDROID_CHANNEL = 'upcoming-reminders';
 
 export function remindersSupported() {
   return isAppShell();
@@ -33,6 +34,7 @@ export function planReminders(items, now = new Date()) {
     body: `Starts in ${REMINDER_LEAD_MINUTES} minutes`,
     schedule: { at, allowWhileIdle: true },
     extra: { itemId: item.id },
+    channelId: ANDROID_CHANNEL,
   }));
 }
 
@@ -41,11 +43,23 @@ async function withPlugin(fn) {
   return fn(LocalNotifications);
 }
 
+async function ensureAndroidChannel(plugin) {
+  if (nativePlatform() !== 'android') return;
+  await plugin.createChannel({
+    id: ANDROID_CHANNEL,
+    name: 'Upcoming reminders',
+    description: 'Alerts 10 minutes before scheduled tasks and events.',
+    importance: 4,
+    visibility: 1,
+  });
+}
+
 /** Asks for notification permission. Resolves true when granted. */
 export async function requestReminderPermission() {
   if (!isNative()) return true;
   try {
     return await withPlugin(async (plugin) => {
+      await ensureAndroidChannel(plugin);
       let { display } = await plugin.checkPermissions();
       if (display !== 'granted' && display !== 'denied') ({ display } = await plugin.requestPermissions());
       return display === 'granted';
@@ -66,6 +80,7 @@ export function syncReminders(items, enabled) {
   if (signature === lastPlan) return chain;
   lastPlan = signature;
   chain = chain.then(() => withPlugin(async (plugin) => {
+    await ensureAndroidChannel(plugin);
     const { display } = await plugin.checkPermissions();
     if (display !== 'granted') return;
     const pending = await plugin.getPending();
