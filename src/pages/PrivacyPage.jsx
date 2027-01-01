@@ -80,7 +80,7 @@ export default function PrivacyPage() {
       <p>If this policy changes, we will update this page and the date above.</p>
 
       <h2>Contact</h2>
-      <p>Questions or requests: <ContactEmail />. You can also visit <Link to="/support">Support</Link>.</p>
+      <p>Questions or requests: <ContactEmail />. You can also visit <Link to="/support">Support</Link> or read the <Link to="/terms">Terms of Service</Link>.</p>
     </InfoPage>
   );
 }

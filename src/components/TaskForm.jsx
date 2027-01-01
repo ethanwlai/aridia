@@ -851,6 +851,7 @@ const DatePillsInput = forwardRef(({ value, onClick, onChange, placeholder, onBl
       )}
       <button
         type="button"
+        aria-label="Open calendar"
         onClick={handleClick}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
@@ -2003,7 +2004,7 @@ const TaskForm = ({
           {creationType === 'event' ? (
             // Event creation: side by side layout
             <div
-              className={isDay ? 'taskform-day-row' : undefined}
+              className={isDay ? 'taskform-day-row' : 'taskform-name-row'}
               style={isDay ? undefined : { 
               display: 'flex', 
               gap: '1rem', 
@@ -2067,7 +2068,7 @@ const TaskForm = ({
           ) : (
             // Task creation: side by side layout
             <div
-              className={isDay ? 'taskform-day-row' : undefined}
+              className={isDay ? 'taskform-day-row' : 'taskform-name-row'}
               style={isDay ? undefined : { 
               display: 'flex', 
               gap: '1rem', 
@@ -2476,6 +2477,7 @@ const TaskForm = ({
             <div style={{ position: 'relative', marginTop: isDay ? '0.15rem' : '0.25rem' }}>
               <input
                 type="text"
+                aria-label="Duration in minutes"
                 value={duration}
                 onChange={(e) => {
                   const value = e.target.value;
@@ -2570,6 +2572,7 @@ const TaskForm = ({
               <input
                 type="range"
                 className="taskform-level-slider"
+                aria-label="Energy level"
                 min="1"
                 max="5"
                 step="0.01"
@@ -2625,6 +2628,7 @@ const TaskForm = ({
               <input
                 type="range"
                 className="taskform-level-slider"
+                aria-label="Priority level"
                 min="1"
                 max="5"
                 step="0.01"

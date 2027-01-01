@@ -143,7 +143,7 @@ Supabase also injects the project URL and keys. If Apple secrets are missing, th
 
 ## 5. Vercel, weather, and the website
 
-The website is `https://aridia.vercel.app`. The iOS and Android apps call that origin for weather and city search (`https://aridia.vercel.app/api/weather` and `/api/geocode`). **Deploy the weather API before you expect weather to work in the native apps.** A TestFlight or Play build cannot use the Vite dev server.
+The website is `https://aridia.vercel.app`. The iOS and Android apps call that origin for weather and city search (`https://aridia.vercel.app/api/weather` and `/api/geocode`). **Deploy the weather API before you expect weather to work in the native apps.** A TestFlight or Play build cannot use the Vite dev server. Web launch, rollback, and backups are in [web-launch.md](web-launch.md).
 
 On the Vercel project, set:
 

@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import aridiaSphere from '../assets/aridia-sphere.png';
 import aridiaWordmarkWhite from '../assets/aridia-wordmark-white.png';
+import { accountAvatarUrl, accountDisplayName } from '../components/AccountMenu';
 import LandingDemo from '../components/LandingDemo';
 import { LegalLinks } from '../components/SocialSignIn';
+import { useAuth } from '../context/AuthContext';
+import { isVerifiedUser } from '../lib/authErrors';
 import './LandingPage.css';
 
 const HEADLINE = 'Keep your day in motion.';
@@ -23,6 +26,11 @@ function prefersReducedMotion() {
 }
 
 export default function LandingPage({ onContinueAsGuest, onOpenCalendar }) {
+  const { user, loading } = useAuth();
+  const signedIn = !loading && isVerifiedUser(user);
+  const accountName = signedIn ? accountDisplayName(user) : '';
+  const avatarUrl = signedIn ? accountAvatarUrl(user) : '';
+  const accountInitial = (accountName || 'A').charAt(0).toUpperCase();
   const [typed, setTyped] = useState('');
   const [showCaret, setShowCaret] = useState(true);
 
@@ -53,8 +61,28 @@ export default function LandingPage({ onContinueAsGuest, onOpenCalendar }) {
       <nav className="landing-nav">
         <div className="landing-nav-end">
           <div className="landing-nav-actions">
-            <Link className="landing-nav-signin" to="/login">Sign in</Link>
-            <Link className="landing-nav-signup" to="/signup">Sign up</Link>
+            {loading ? null : signedIn ? (
+              <Link
+                className="landing-nav-account"
+                to="/account"
+                aria-label={`Account for ${accountName}`}
+                title={accountName}
+              >
+                <span className="landing-nav-avatar" aria-hidden="true">
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt="" referrerPolicy="no-referrer" />
+                  ) : (
+                    <span>{accountInitial}</span>
+                  )}
+                </span>
+                <span className="landing-nav-account-name">{accountName}</span>
+              </Link>
+            ) : (
+              <>
+                <Link className="landing-nav-signin" to="/login">Sign in</Link>
+                <Link className="landing-nav-signup" to="/signup">Sign up</Link>
+              </>
+            )}
           </div>
           <button
             className="landing-guest"
@@ -86,7 +114,7 @@ export default function LandingPage({ onContinueAsGuest, onOpenCalendar }) {
               height={61}
             />
           </div>
-          <h1 className="landing-headline" aria-label={HEADLINE}>
+          <h1 className="landing-headline">
             <span className="landing-headline-sizer" aria-hidden="true">
               {HEADLINE}
               <span className="landing-headline-caret" />
@@ -95,6 +123,7 @@ export default function LandingPage({ onContinueAsGuest, onOpenCalendar }) {
               {typed}
               {showCaret ? <span className="landing-headline-caret" /> : null}
             </span>
+            <span className="visually-hidden">{HEADLINE}</span>
           </h1>
           <p className="landing-lead">
             Tasks that change with how you feel, so you can get more done.

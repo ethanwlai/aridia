@@ -142,8 +142,8 @@
   color: white;
   font-family: 'Inter', sans-serif;
   overflow: hidden;
-  textOverflow: ellipsis;
-  whiteSpace: nowrap;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   width: 100%;
 }
 

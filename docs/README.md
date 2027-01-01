@@ -5,6 +5,7 @@ These notes cover App Store and Google Play submission and the manual setup that
 ## Start here
 
 - [Setup guide](setup-guide.md) — every account, dashboard, and device step the owner must do.
+- [Web launch](web-launch.md) — production hosting, custom domain, rollback, and backups.
 
 ## App Store
 

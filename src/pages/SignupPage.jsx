@@ -152,7 +152,7 @@ export default function SignupPage() {
         </form>
         <SocialSignIn disabled={submitting || !configured} setSubmitting={setSubmitting} setError={setError} />
         <p className="auth-fineprint">
-          You must be {MINIMUM_AGE} or older to create an account. See our <Link to="/privacy">Privacy Policy</Link>.
+          You must be {MINIMUM_AGE} or older to create an account. See our <Link to="/privacy">Privacy Policy</Link> and <Link to="/terms">Terms of Service</Link>.
         </p>
         <p className="auth-switch">
           Already have an account? <Link to="/login">Sign in</Link>

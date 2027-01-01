@@ -527,8 +527,7 @@ export default function DayTimeline({
 
     const onUp = () => finishDrag({ save: true });
     const onCancel = () => {
-      if (options.touchSelectDrag) return;
-      finishDrag({ save: true });
+      finishDrag({ save: false });
     };
 
     const onBlockTouchMove = (event) => {
@@ -767,11 +766,19 @@ export default function DayTimeline({
       onExternalDragEndRef.current?.();
     };
 
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    const onCancel = () => {
+      setDragState(null);
+      dragStateRef.current = null;
+      onExternalDragEndRef.current?.();
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
       setDragState((prev) => (prev?.source === 'agenda' ? null : prev));
     };
   }, [

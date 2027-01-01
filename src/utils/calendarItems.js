@@ -116,7 +116,7 @@ export function buildItemsByDate(tasks = []) {
     if (!end || end < start) end = start;
 
     const maxEnd = new Date(start);
-    maxEnd.setDate(maxEnd.getDate() + 31);
+    maxEnd.setDate(maxEnd.getDate() + 366);
     if (end > maxEnd) end = maxEnd;
 
     for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
